@@ -16,7 +16,16 @@ namespace GGBreath
     extern float upperGain;   // extra motion in the upper chest, 0 = as captured
     extern float motionGain;  // overall scale on the transferred field
     extern float motionRate;  // loop speed multiplier
-    extern bool  useCaptured; // replay the baked field instead of the synthetic warp
+}
+
+//==============================================================================
+// Hand-drawn torso animation. Frames are stacked vertically; the plugin plays
+// them ping-ponged. Region and frame height are fixed by the artist kit.
+//==============================================================================
+namespace GGTorso
+{
+    inline constexpr int x = 148, y = 144, w = 168, h = 260;
+    inline constexpr double loopSeconds = 5.0;
 }
 
 //==============================================================================
@@ -222,6 +231,7 @@ private:
         juce::TextButton artButton;
 
         juce::Image lcdArt, arrowL, arrowR, btnGreen, rockerArt;
+        juce::Image torsoStrip, torsoStripBare;   // optional hand-drawn cycles
 
         double blinkTimer = 2.0;     // seconds until the next eyelid flutter
         double blinkPhase = -1.0;    // >=0 while fluttering

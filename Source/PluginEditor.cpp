@@ -1,6 +1,5 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
-#include "GGMotion.h"
 
 //==============================================================================
 namespace GGBreath
@@ -12,7 +11,6 @@ namespace GGBreath
     float upperGain = 0.9f;
     float motionGain = 1.0f;
     float motionRate = 1.0f;
-    bool  useCaptured = true;
 }
 
 //==============================================================================
@@ -280,6 +278,12 @@ GlitchGirlAudioProcessorEditor::Content::Content (GlitchGirlAudioProcessor& p)
     arrowR   = loadPng (BinaryData::arrow_r_png,     BinaryData::arrow_r_pngSize);
     btnGreen = loadPng (BinaryData::btn_green_png,   BinaryData::btn_green_pngSize);
     rockerArt= loadPng (BinaryData::rocker_png,      BinaryData::rocker_pngSize);
+   #if GG_HAS_TORSO_STRIP
+    torsoStrip     = loadPng (BinaryData::torso_strip_png,      BinaryData::torso_strip_pngSize);
+   #endif
+   #if GG_HAS_TORSO_STRIP_BARE
+    torsoStripBare = loadPng (BinaryData::torso_strip_bare_png, BinaryData::torso_strip_bare_pngSize);
+   #endif
 
     auto& st = proc.apvts;
 
@@ -521,74 +525,32 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
     g.drawImage (baseArt, full.toFloat(), juce::RectanglePlacement::fillDestination);
 
     // ---- breathing ---------------------------------------------------------
-    // Replays a displacement field transferred from the animator's reference
-    // clip (see Tools/bake_motion.py). The clip's pixels are an AI redraw and
-    // unusable, but its motion is not, so only the field was kept and it is
-    // applied to the original artwork here.
-    if (GGBreath::useCaptured)
+    // Hand-drawn torso cycle, played as a filmstrip. Warping a flat painting
+    // was tried four ways and smears every time: it can move pixels but not
+    // the shading that sits on them. Drawn frames carry their own shading, so
+    // there is nothing to fake.
+    //
+    // Drop a strip at Resources/torso_strip.png (168 wide, 260 per frame,
+    // stacked vertically) and it plays automatically. Absent, she holds still.
     {
-        // ping-pong the baked frames so the loop has no seam
-        const double span = (double) (GGMotion::frames - 1);
-        double t = clock * 0.52 * GGBreath::motionRate;
-        double u = std::fmod (t, 2.0);
-        if (u > 1.0) u = 2.0 - u;
-        const double fpos = u * span;
-        const int   f0 = juce::jlimit (0, GGMotion::frames - 1, (int) fpos);
-        const int   f1 = juce::jlimit (0, GGMotion::frames - 1, f0 + 1);
-        const float mix = (float) (fpos - f0);
+        const juce::Image& strip = (easterEgg && torsoStripBare.isValid())
+                                 ? torsoStripBare : torsoStrip;
 
-        const float bw = (GGMotion::boxX1 - GGMotion::boxX0) / GGMotion::cols;
-        const float bh = (GGMotion::boxY1 - GGMotion::boxY0) / GGMotion::rows;
-
-        const auto wholeBase = full.toFloat();
-        const juce::Rectangle<float> wholeSuit (155.0f * sx, 151.0f * sy,
-                                                147.0f * sx, 245.0f * sy);
-
-        for (int r = 0; r < GGMotion::rows; ++r)
+        if (strip.isValid() && strip.getHeight() >= GGTorso::h * 2)
         {
-            const float v = ((float) r + 0.5f) / GGMotion::rows;
-            // the captured clip is stiff across the upper chest; lift it
-            const float upper = 1.0f + GGBreath::upperGain
-                              * std::exp (-((v - 0.06f) / 0.22f) * ((v - 0.06f) / 0.22f));
+            const int n = strip.getHeight() / GGTorso::h;
 
-            for (int cIdx = 0; cIdx < GGMotion::cols; ++cIdx)
-            {
-                const auto& a = GGMotion::field[f0][r][cIdx];
-                const auto& b = GGMotion::field[f1][r][cIdx];
-                const float dx = (a[0] + (b[0] - a[0]) * mix) * GGBreath::motionGain * upper;
-                const float dy = (a[1] + (b[1] - a[1]) * mix) * GGBreath::motionGain * upper;
-                if (std::abs (dx) < 0.01f && std::abs (dy) < 0.01f) continue;
+            double u = std::fmod (clock / GGTorso::loopSeconds * GGBreath::motionRate, 2.0);
+            if (u > 1.0) u = 2.0 - u;                     // ping-pong, no seam
+            const int idx = juce::jlimit (0, n - 1, (int) (u * (n - 1) + 0.5));
 
-                const juce::Rectangle<int> cell (
-                    (int) std::floor ((GGMotion::boxX0 + bw * cIdx) * sx),
-                    (int) std::floor ((GGMotion::boxY0 + bh * r) * sy),
-                    (int) std::ceil (bw * sx) + 1,
-                    (int) std::ceil (bh * sy) + 1);
-
-                auto place = [&] (const juce::Image& img, juce::Rectangle<float> whole)
-                {
-                    juce::Graphics::ScopedSaveState ss (g);
-                    g.reduceClipRegion (cell);
-                    g.drawImage (img, whole.translated (dx * sx, dy * sy),
-                                 juce::RectanglePlacement::stretchToFit);
-                };
-
-                place (baseArt, wholeBase);
-                if (! easterEgg && suitArt.isValid())
-                    place (suitArt, wholeSuit);
-            }
-        }
-
-        if (! easterEgg && suitArt.isValid())
-        {
-            juce::Graphics::ScopedSaveState ss (g);
-            juce::RectangleList<int> outside (full);
-            outside.subtract (juce::Rectangle<int> (
-                (int) (GGMotion::boxX0 * sx), (int) (GGMotion::boxY0 * sy),
-                (int) ((GGMotion::boxX1 - GGMotion::boxX0) * sx) + 2,
-                (int) ((GGMotion::boxY1 - GGMotion::boxY0) * sy) + 2));
-            g.reduceClipRegion (outside);
-            g.drawImage (suitArt, wholeSuit, juce::RectanglePlacement::stretchToFit);
+            g.drawImage (strip,
+                         (int) std::round (GGTorso::x * sx),
+                         (int) std::round (GGTorso::y * sy),
+                         (int) std::round (GGTorso::w * sx),
+                         (int) std::round (GGTorso::h * sy),
+                         0, idx * GGTorso::h, GGTorso::w, GGTorso::h,
+                         false);
         }
     }
 

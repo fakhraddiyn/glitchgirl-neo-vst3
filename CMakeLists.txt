@@ -64,6 +64,18 @@ juce_add_binary_data(GlitchGirlArt SOURCES
     Resources/btn_green.png      # 20x20 x2 - green square toggle (SYNC)
     Resources/rocker.png)        # 18x20 x3 - rocker switch (FREEZE)
 
+# Optional hand-drawn torso breathing cycles (see artist_kit/)
+foreach(strip torso_strip torso_strip_bare)
+    string(TOUPPER ${strip} STRIP_UC)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/${strip}.png")
+        target_sources(GlitchGirlArt PRIVATE Resources/${strip}.png)
+        target_compile_definitions(GlitchGirlNEO PUBLIC GG_HAS_${STRIP_UC}=1)
+        message(STATUS "GlitchGirl: ${strip}.png found - breathing cycle enabled")
+    else()
+        target_compile_definitions(GlitchGirlNEO PUBLIC GG_HAS_${STRIP_UC}=0)
+    endif()
+endforeach()
+
 target_link_libraries(GlitchGirlNEO PRIVATE GlitchGirlArt)
 
 target_link_libraries(GlitchGirlNEO PRIVATE
