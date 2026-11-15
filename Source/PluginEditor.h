@@ -2,10 +2,8 @@
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include <functional>
 
-//==============================================================================
-// Retro-industrial look: near-black panel, orange accent lifted from the
-// original "[NEO]" badge, green secondary from the 2005 help sheet.
 //==============================================================================
 class GlitchLookAndFeel : public juce::LookAndFeel_V4
 {
@@ -20,31 +18,56 @@ public:
                            bool shouldDrawButtonAsHighlighted,
                            bool shouldDrawButtonAsDown) override;
 
-    juce::Font getLabelFont (juce::Label&) override;
+    void drawComboBox (juce::Graphics&, int width, int height, bool isButtonDown,
+                       int buttonX, int buttonY, int buttonW, int buttonH,
+                       juce::ComboBox&) override;
 
-    static const juce::Colour panel, ink, accent, accent2, text, dim;
+    juce::Font getComboBoxFont (juce::ComboBox&) override;
+
+    static const juce::Colour ink, accent, accent2, text, dim;
 };
 
 //==============================================================================
-// A rotary with its caption underneath.
+// A rotary that sits straight on the artwork. No box, no caption, no text entry
+// - it reports its name to a shared status line on hover instead.
 //==============================================================================
-class GGKnob : public juce::Component
+class GGKnob : public juce::Slider
 {
 public:
     GGKnob (juce::AudioProcessorValueTreeState& state,
-            const juce::String& paramID, const juce::String& caption);
+            const juce::String& paramID,
+            const juce::String& displayName);
 
-    void resized() override;
-    void paint (juce::Graphics&) override;
+    void mouseEnter (const juce::MouseEvent&) override;
+    void mouseExit  (const juce::MouseEvent&) override;
+
+    std::function<void (const juce::String&)> onHover;
+
+    juce::String readout() const;
 
 private:
-    juce::Slider slider;
-    juce::String captionText;
+    juce::String name;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GGKnob)
 };
 
 //==============================================================================
-class GlitchGirlAudioProcessorEditor : public juce::AudioProcessorEditor
+// Live waveform readout - a nod to the Scope2 module in the 2005 patch.
+//==============================================================================
+class GGScope : public juce::Component
+{
+public:
+    explicit GGScope (GlitchGirlAudioProcessor& p) : proc (p) {}
+    void paint (juce::Graphics&) override;
+
+private:
+    GlitchGirlAudioProcessor& proc;
+};
+
+//==============================================================================
+class GlitchGirlAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                       private juce::Timer
 {
 public:
     explicit GlitchGirlAudioProcessorEditor (GlitchGirlAudioProcessor&);
@@ -55,37 +78,69 @@ public:
 
 private:
     //==========================================================================
-    // Fixed 432x532 design surface; the editor scales it.
-    //==========================================================================
     class Content : public juce::Component
     {
     public:
         explicit Content (GlitchGirlAudioProcessor&);
+
         void paint (juce::Graphics&) override;
+        void paintOverChildren (juce::Graphics&) override;
         void resized() override;
+        void mouseDown (const juce::MouseEvent&) override;
+        void mouseDoubleClick (const juce::MouseEvent&) override;
+
+        void tick();                       // called from the editor's timer
+
+        void setArtOnly (bool shouldHide);
+        bool isArtOnly() const { return artOnly; }
 
     private:
-        void addCluster (const juce::String& title, juce::Rectangle<int> bounds);
+        GGKnob* addKnob (const juce::String& id, const juce::String& name,
+                         int cx, int cy, int size);
+
+        static juce::StringArray divisionNamesForUI();
+
+        void setStatus (const juce::String& s);
 
         GlitchGirlAudioProcessor& proc;
 
-        juce::Image panelArt;
+        juce::Image panelNormal, panelEgg, mouthImg;
+        bool easterEgg = false;
+        int  mouthClicks = 0;
+        juce::uint32 lastMouthClickMs = 0;
+
+        bool artOnly = false;
+
+        // reactive state
+        float level = 0.0f;
+        uint32_t lastHits = 0;
+        int   flashFrames = 0;
+        juce::Random flickerRng;
+
+        juce::String status;
+        juce::uint32 statusSetMs = 0;
 
         std::vector<std::unique_ptr<GGKnob>> knobs;
 
-        juce::ComboBox formABox, formBBox;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> formAAtt, formBAtt;
+        juce::ComboBox formABox, formBBox, presetBox, divisionBox;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> formAAtt, formBAtt, divAtt;
 
-        juce::ToggleButton bypassButton { "INSTANT BYPASS" };
-        juce::ToggleButton clicksButton { "RANDOM STEREO CLICKS" };
+        juce::ToggleButton bypassButton { "BYP" };
         juce::ToggleButton muteButton   { "MUTE" };
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt, clicksAtt, muteAtt;
+        juce::ToggleButton clicksButton { "CLICKS" };
+        juce::ToggleButton syncButton   { "SYNC" };
+        juce::ToggleButton freezeButton { "FREEZE" };
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>
+            bypassAtt, muteAtt, clicksAtt, syncAtt, freezeAtt;
 
-        struct ClusterBox { juce::String title; juce::Rectangle<int> bounds; };
-        std::vector<ClusterBox> clusters;
+        juce::TextButton artButton { "" };
 
-        GGKnob* knob (const juce::String& id, const juce::String& caption);
+        GGScope scope;
+
+        friend class GlitchGirlAudioProcessorEditor;
     };
+
+    void timerCallback() override;
 
     GlitchGirlAudioProcessor& processor;
     GlitchLookAndFeel lnf;

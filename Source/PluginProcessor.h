@@ -2,11 +2,14 @@
 
 #include <JuceHeader.h>
 #include <vector>
+#include <array>
+#include <atomic>
 #include <cmath>
 
 //==============================================================================
 // Parameter IDs. The visible names are the original GlitchGirl NEO control
-// captions, recovered from the 2005 SynthEdit project data.
+// captions, recovered from the 2005 SynthEdit project data. Everything below
+// the divider is new in the 2026 rebuild.
 //==============================================================================
 namespace GGParam
 {
@@ -34,13 +37,39 @@ namespace GGParam
 
     static constexpr const char* volume     = "overall_volume";
     static constexpr const char* mute       = "mute_volume";
+
+    // ---- new in the rebuild ------------------------------------------------
+    static constexpr const char* tempoSync  = "tempo_sync";
+    static constexpr const char* division   = "sync_division";
+    static constexpr const char* freeze     = "freeze_hold";
 }
 
 //==============================================================================
-// Glitch form oscillator.
-//
-// Stands in for the EVM LFO that drove the original's glitch character.
-// "Sweeping, popping, random... whatever you want" - the original's own words.
+// Note divisions for tempo sync, in beats (1 beat = quarter note).
+//==============================================================================
+struct SyncDivision
+{
+    const char* name;
+    double beats;
+};
+
+static const SyncDivision kDivisions[] =
+{
+    { "1/1",   4.0        },
+    { "1/2",   2.0        },
+    { "1/4",   1.0        },
+    { "1/4T",  2.0 / 3.0  },
+    { "1/8",   0.5        },
+    { "1/8T",  1.0 / 3.0  },
+    { "1/16",  0.25       },
+    { "1/16T", 1.0 / 6.0  },
+    { "1/32",  0.125      }
+};
+static constexpr int kNumDivisions = (int) (sizeof (kDivisions) / sizeof (kDivisions[0]));
+
+//==============================================================================
+// Glitch form oscillator - stands in for the EVM LFO that drove the original's
+// glitch character. "Sweeping, popping, random... whatever you want."
 //==============================================================================
 class GlitchForm
 {
@@ -50,9 +79,7 @@ public:
     void prepare (double sr)
     {
         sampleRate = sr;
-        phase = 0.0;
-        held = 0.0f;
-        smoothed = 0.0f;
+        phase = 0.0; held = 0.0f; smoothed = 0.0f; lastShifted = 0.0f;
         rng.setSeedRandomly();
     }
 
@@ -61,8 +88,6 @@ public:
         increment = (double) juce::jmax (0.0f, hz) / sampleRate;
     }
 
-    // offsetPhase shifts this oscillator relative to its partner (the original's
-    // "GLITCH FORM A & B OFFSET").
     float next (int form, float offsetPhase) noexcept
     {
         phase += increment;
@@ -73,42 +98,33 @@ public:
         shifted -= std::floor (shifted);
         const float p = (float) shifted;
 
-        // Detect a wrap of the *shifted* phase so sample-and-hold forms step in
-        // the right place regardless of offset.
         const bool wrapped = (p < lastShifted);
         lastShifted = p;
 
         float v = 0.0f;
-
         switch (form)
         {
-            case Sweep:  v = 1.0f - std::abs (2.0f * p - 1.0f);           break;
-            case Pop:    v = std::exp (-7.0f * p);                        break;
-            case Random: if (wrapped) held = rng.nextFloat();  v = held;  break;
-            case Stair:  v = std::floor (p * 8.0f) / 7.0f;                break;
-            case Pulse:  v = (p < 0.5f ? 1.0f : 0.0f);                    break;
+            case Sweep:  v = 1.0f - std::abs (2.0f * p - 1.0f);          break;
+            case Pop:    v = std::exp (-7.0f * p);                       break;
+            case Random: if (wrapped) held = rng.nextFloat(); v = held;  break;
+            case Stair:  v = std::floor (p * 8.0f) / 7.0f;               break;
+            case Pulse:  v = (p < 0.5f ? 1.0f : 0.0f);                   break;
             case Chaos:
-            {
                 if (wrapped) held = rng.nextFloat();
                 smoothed += (held - smoothed) * 0.0015f;
                 v = smoothed;
                 break;
-            }
             default: break;
         }
-
         return juce::jlimit (0.0f, 1.0f, v);
     }
 
 private:
-    double sampleRate = 44100.0;
-    double phase = 0.0, increment = 0.0;
+    double sampleRate = 44100.0, phase = 0.0, increment = 0.0;
     float  lastShifted = 0.0f, held = 0.0f, smoothed = 0.0f;
     juce::Random rng;
 };
 
-//==============================================================================
-// Fractional-delay line with linear interpolation.
 //==============================================================================
 class DelayLine
 {
@@ -126,11 +142,9 @@ public:
     {
         float rp = (float) writePos - juce::jlimit (1.0f, (float) (size - 2), delaySamples);
         while (rp < 0.0f) rp += (float) size;
-
         const int   i0 = (int) rp;
         const float f  = rp - (float) i0;
         const int   i1 = (i0 + 1) % size;
-
         return buffer[(size_t) i0] + f * (buffer[(size_t) i1] - buffer[(size_t) i0]);
     }
 
@@ -146,7 +160,7 @@ private:
 };
 
 //==============================================================================
-// One channel of destruction: delay network, dice/slice engine, bit crusher.
+// One channel of destruction.
 //==============================================================================
 class GlitchChannel
 {
@@ -154,7 +168,6 @@ public:
     void prepare (double sr)
     {
         sampleRate = sr;
-
         large.prepare ((int) (sr * 1.2));
         mid  .prepare ((int) (sr * 0.5));
         micro.prepare ((int) (sr * 0.05));
@@ -163,15 +176,13 @@ public:
         history.assign ((size_t) historySize, 0.0f);
         historyWrite = 0;
 
-        gateRemain = 0;
-        sliceActive = false;
-        sliceRemain = slicePos = sliceLen = sliceStart = 0;
-        holdCounter = 0;
-        holdValue = 0.0f;
-        clickRemain = 0;
-        clickAmp = 0.0f;
-        gateGain = 1.0f;
+        freezeBuf.assign ((size_t) (sr * 0.5), 0.0f);
+        freezeLen = 0; freezePos = 0; frozen = false;
 
+        gateRemain = 0; gateGain = 1.0f;
+        sliceActive = false; sliceRemain = slicePos = sliceLen = sliceStart = 0;
+        holdCounter = 0; holdValue = 0.0f;
+        clickRemain = 0; clickAmp = 0.0f;
         rng.setSeedRandomly();
     }
 
@@ -179,33 +190,71 @@ public:
     {
         large.reset(); mid.reset(); micro.reset();
         std::fill (history.begin(), history.end(), 0.0f);
-        historyWrite = 0;
-        gateRemain = 0; sliceActive = false; clickRemain = 0;
-        gateGain = 1.0f;
+        historyWrite = 0; gateRemain = 0; sliceActive = false;
+        clickRemain = 0; gateGain = 1.0f; frozen = false;
     }
 
-    // Called on each clock tick from the processor.
-    void onTick (float dicePoint, float slicePoint, int tickSamples,
+    // Returns true if an audible glitch event fired (used to flash the GUI).
+    bool onTick (float dicePoint, float slicePoint, int tickSamples,
                  bool clicksOn, float clickChance) noexcept
     {
+        bool fired = false;
+
         if (dicePoint > 0.0f && rng.nextFloat() < dicePoint)
-            gateRemain = juce::jmax (16, (int) (tickSamples * (0.15f + rng.nextFloat() * 0.85f)));
+        {
+            triggerDice (tickSamples);
+            fired = true;
+        }
 
         if (slicePoint > 0.0f && rng.nextFloat() < slicePoint)
         {
-            sliceLen    = (int) (sampleRate * (0.012f + rng.nextFloat() * 0.13f));
-            sliceLen    = juce::jlimit (32, historySize / 2, sliceLen);
-            sliceStart  = historyWrite - sliceLen;
-            while (sliceStart < 0) sliceStart += historySize;
-            sliceRemain = sliceLen * (2 + rng.nextInt (5));
-            slicePos    = 0;
-            sliceActive = true;
+            triggerSlice();
+            fired = true;
         }
 
         if (clicksOn && rng.nextFloat() < clickChance)
         {
             clickRemain = (int) (sampleRate * 0.004);
             clickAmp    = 0.25f + rng.nextFloat() * 0.5f;
+            fired = true;
+        }
+
+        return fired;
+    }
+
+    void triggerDice (int tickSamples) noexcept
+    {
+        gateRemain = juce::jmax (16, (int) (tickSamples * (0.15f + rng.nextFloat() * 0.85f)));
+    }
+
+    void triggerSlice() noexcept
+    {
+        sliceLen    = (int) (sampleRate * (0.012f + rng.nextFloat() * 0.13f));
+        sliceLen    = juce::jlimit (32, historySize / 2, sliceLen);
+        sliceStart  = historyWrite - sliceLen;
+        while (sliceStart < 0) sliceStart += historySize;
+        sliceRemain = sliceLen * (2 + rng.nextInt (5));
+        slicePos    = 0;
+        sliceActive = true;
+    }
+
+    // Freeze latches the most recent slice of audio and loops it until released.
+    void setFreeze (bool shouldFreeze) noexcept
+    {
+        if (shouldFreeze && ! frozen)
+        {
+            freezeLen = juce::jlimit (64, (int) freezeBuf.size(),
+                                      (int) (sampleRate * 0.09));
+            int start = historyWrite - freezeLen;
+            while (start < 0) start += historySize;
+            for (int i = 0; i < freezeLen; ++i)
+                freezeBuf[(size_t) i] = history[(size_t) ((start + i) % historySize)];
+            freezePos = 0;
+            frozen = true;
+        }
+        else if (! shouldFreeze)
+        {
+            frozen = false;
         }
     }
 
@@ -214,11 +263,17 @@ public:
                           float largeSamples, float midSamples, float microSamples,
                           float crushAmount) noexcept
     {
-        // --- rolling history for the slice engine -----------------------------
         history[(size_t) historyWrite] = dry;
         historyWrite = (historyWrite + 1) % historySize;
 
-        // --- delay network ----------------------------------------------------
+        // ---- freeze short-circuits the whole chain --------------------------
+        if (frozen && freezeLen > 0)
+        {
+            float f = freezeBuf[(size_t) freezePos];
+            freezePos = (freezePos + 1) % freezeLen;
+            return flush (f);
+        }
+
         const float tLarge = large.read (largeSamples);
         const float tMid   = mid  .read (midSamples);
         const float tMicro = micro.read (microSamples);
@@ -232,46 +287,33 @@ public:
                 + tMid   * fbMid   * 0.70f
                 + tMicro * fbMicro * 0.60f;
 
-        // --- slice / stutter --------------------------------------------------
         if (sliceActive)
         {
             int idx = sliceStart + (slicePos % juce::jmax (1, sliceLen));
             idx %= historySize;
             x = history[(size_t) idx];
-
             ++slicePos;
-            if (--sliceRemain <= 0)
-                sliceActive = false;
+            if (--sliceRemain <= 0) sliceActive = false;
         }
 
-        // --- bit crush / downsample -------------------------------------------
         if (crushAmount > 0.001f)
         {
             const int factor = 1 + (int) (crushAmount * crushAmount * 42.0f);
-
-            if (--holdCounter <= 0)
-            {
-                holdValue   = x;
-                holdCounter = factor;
-            }
-
+            if (--holdCounter <= 0) { holdValue = x; holdCounter = factor; }
             const float bits  = 16.0f - crushAmount * 13.0f;
             const float steps = std::pow (2.0f, bits);
             const float q     = std::round (holdValue * steps) / steps;
-
             x = x + (q - x) * crushAmount;
         }
 
-        // --- dice gate (gapping / cutting) ------------------------------------
         const float gateTarget = (gateRemain > 0 ? 0.0f : 1.0f);
         if (gateRemain > 0) --gateRemain;
-        gateGain += (gateTarget - gateGain) * 0.25f;   // short ramp, still clicky
+        gateGain += (gateTarget - gateGain) * 0.25f;
         x *= gateGain;
 
-        // --- stereo clicks ----------------------------------------------------
         if (clickRemain > 0)
         {
-            const float env = (float) clickRemain / (sampleRate * 0.004f);
+            const float env = (float) clickRemain / (float) (sampleRate * 0.004);
             x += (rng.nextFloat() * 2.0f - 1.0f) * clickAmp * env * env;
             --clickRemain;
         }
@@ -285,7 +327,7 @@ private:
         return std::tanh (juce::jlimit (-8.0f, 8.0f, v));
     }
 
-    // The original patch carried a "Denormal Cleaner" module. Same idea here.
+    // The original patch carried a "Denormal Cleaner" module. Same idea.
     static inline float flush (float v) noexcept
     {
         if (! std::isfinite (v)) return 0.0f;
@@ -294,11 +336,14 @@ private:
     }
 
     double sampleRate = 44100.0;
-
     DelayLine large, mid, micro;
 
     std::vector<float> history;
     int historySize = 0, historyWrite = 0;
+
+    std::vector<float> freezeBuf;
+    int  freezeLen = 0, freezePos = 0;
+    bool frozen = false;
 
     int   gateRemain = 0;
     float gateGain = 1.0f;
@@ -313,6 +358,13 @@ private:
     float clickAmp = 0.0f;
 
     juce::Random rng;
+};
+
+//==============================================================================
+struct GGPreset
+{
+    juce::String name;
+    std::vector<std::pair<juce::String, float>> values;   // paramID -> normalised
 };
 
 //==============================================================================
@@ -331,15 +383,18 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "GlitchGirl NEO"; }
-    bool acceptsMidi() const override   { return false; }
+    bool acceptsMidi() const override   { return true; }
     bool producesMidi() const override  { return false; }
     bool isMidiEffect() const override  { return false; }
     double getTailLengthSeconds() const override { return 2.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return "ALL SYSTEMS GLITCHOMINAL"; }
+    //==========================================================================
+    // Preset bank - names recovered from the 2005 project data.
+    //==========================================================================
+    int getNumPrograms() override;
+    int getCurrentProgram() override { return currentProgram; }
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock&) override;
@@ -349,19 +404,41 @@ public:
 
     juce::AudioProcessorValueTreeState apvts;
 
+    //==========================================================================
+    // Read by the editor for the reactive visuals. Written on the audio thread,
+    // read on the message thread - approximate values are fine here.
+    //==========================================================================
+    std::atomic<float>    uiLevel      { 0.0f };   // smoothed output level, 0..1
+    std::atomic<uint32_t> uiGlitchHits { 0 };      // increments on every glitch event
+    std::atomic<float>    uiCrush      { 0.0f };   // current crush amount, 0..1
+
+    static constexpr int scopeSize = 512;
+    std::array<float, scopeSize> scopeBuf {};
+    std::atomic<int> scopeWrite { 0 };
+
 private:
     inline float param (const char* id) const noexcept
     {
         return apvts.getRawParameterValue (id)->load();
     }
 
-    GlitchForm   formOscA, formOscB;
+    void buildPresets();
+
+    GlitchForm    formOscA, formOscB;
     GlitchChannel chanL, chanR;
 
     double sampleRate = 44100.0;
+    int    clockCounter = 0;
+    int    clockPeriod  = 4410;
 
-    int clockCounter = 0;
-    int clockPeriod  = 4410;
+    // MIDI-triggered state
+    bool midiFreezeHeld = false;
+
+    int scopeDecim = 0;
+    float levelFollower = 0.0f;
+
+    std::vector<GGPreset> presets;
+    int currentProgram = 0;
 
     juce::SmoothedValue<float> smoothedMix  { 1.0f };
     juce::SmoothedValue<float> smoothedGain { 1.0f };

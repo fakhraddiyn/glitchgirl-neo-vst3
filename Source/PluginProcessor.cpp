@@ -9,6 +9,14 @@ namespace
         return { "SWEEP", "POP", "RANDOM", "STAIR", "PULSE", "CHAOS" };
     }
 
+    juce::StringArray divisionNames()
+    {
+        juce::StringArray a;
+        for (int i = 0; i < kNumDivisions; ++i)
+            a.add (kDivisions[i].name);
+        return a;
+    }
+
     juce::AudioParameterFloatAttributes pct()
     {
         return juce::AudioParameterFloatAttributes()
@@ -38,17 +46,14 @@ GlitchGirlAudioProcessor::createParameterLayout()
         juce::ParameterID { formA, 1 }, "GLITCH FORM SELECTION A", glitchFormNames(), 0));
     layout.add (std::make_unique<ChoiceParam> (
         juce::ParameterID { formB, 1 }, "GLITCH FORM SELECTION B", glitchFormNames(), 2));
-
     layout.add (std::make_unique<FloatParam> (
         juce::ParameterID { speedA, 1 }, "GLITCH FORM A CYCLING SPEED", rate, 1.2f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction (
             [] (float v, int) { return juce::String (v, 2) + " Hz"; })));
-
     layout.add (std::make_unique<FloatParam> (
         juce::ParameterID { speedB, 1 }, "GLITCH FORM B CYCLING SPEED", rate, 0.4f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction (
             [] (float v, int) { return juce::String (v, 2) + " Hz"; })));
-
     layout.add (std::make_unique<FloatParam> (
         juce::ParameterID { formOffset, 1 }, "GLITCH FORM A & B OFFSET", unit, 0.25f, pct()));
 
@@ -58,7 +63,7 @@ GlitchGirlAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<BoolParam> (
         juce::ParameterID { bypass, 1 }, "INSTANT BYPASS", false));
 
-    // ---- GLITCH LEVELS (delay feedback) ------------------------------------
+    // ---- GLITCH LEVELS -----------------------------------------------------
     layout.add (std::make_unique<FloatParam> (
         juce::ParameterID { lLarge, 1 }, "L LARGE GLITCH LEVEL", unit, 0.30f, pct()));
     layout.add (std::make_unique<FloatParam> (
@@ -90,6 +95,14 @@ GlitchGirlAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<BoolParam> (
         juce::ParameterID { mute, 1 },   "MUTE VOLUME", false));
 
+    // ---- new in the rebuild ------------------------------------------------
+    layout.add (std::make_unique<BoolParam> (
+        juce::ParameterID { tempoSync, 1 }, "TEMPO SYNC", true));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { division, 1 }, "SYNC DIVISION", divisionNames(), 6));  // 1/16
+    layout.add (std::make_unique<BoolParam> (
+        juce::ParameterID { freeze, 1 }, "FREEZE HOLD", false));
+
     return layout;
 }
 
@@ -100,6 +113,143 @@ GlitchGirlAudioProcessor::GlitchGirlAudioProcessor()
           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "GLITCHGIRL-NEO", createParameterLayout())
 {
+    buildPresets();
+}
+
+//==============================================================================
+void GlitchGirlAudioProcessor::buildPresets()
+{
+    using namespace GGParam;
+
+    auto P = [] (juce::String n, std::vector<std::pair<juce::String, float>> v)
+    {
+        return GGPreset { std::move (n), std::move (v) };
+    };
+
+    presets = {
+        // Index 0 must match the plugin's own boot state exactly: hosts treat
+        // "select program 0" as a no-op when already on 0, so the first slot
+        // has to be the state the plugin already starts in.
+        P ("GLITCHGIRL DEFAULT", {}),
+
+        P ("CLEAN SLATE", {
+            { lLarge, 0.0f }, { rLarge, 0.0f }, { lMid, 0.0f }, { rMid, 0.0f },
+            { lMicro, 0.0f }, { rMicro, 0.0f }, { lDice, 0.0f }, { rDice, 0.0f },
+            { lSlice, 0.0f }, { rSlice, 0.0f }, { clicks, 0.0f },
+            { speedA, 0.1f }, { speedB, 0.1f }, { wetDry, 0.0f }, { volume, 0.8f },
+            { freeze, 0.0f }, { bypass, 0.0f }, { mute, 0.0f } }),
+
+        P ("COLD 'N' STUTTERIN'", {
+            { formA, 0.0f }, { formB, 0.4f }, { speedA, 0.30f }, { speedB, 0.45f },
+            { formOffset, 0.30f },
+            { lLarge, 0.35f }, { rLarge, 0.40f }, { lMid, 0.30f }, { rMid, 0.25f },
+            { lMicro, 0.10f }, { rMicro, 0.12f },
+            { lDice, 0.30f }, { rDice, 0.26f }, { lSlice, 0.55f }, { rSlice, 0.60f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.85f } }),
+
+        P ("LAZER GLITCHES", {
+            { formA, 0.8f }, { formB, 0.8f }, { speedA, 0.62f }, { speedB, 0.55f },
+            { formOffset, 0.50f },
+            { lLarge, 0.10f }, { rLarge, 0.12f }, { lMid, 0.20f }, { rMid, 0.18f },
+            { lMicro, 0.80f }, { rMicro, 0.86f },
+            { lDice, 0.22f }, { rDice, 0.18f }, { lSlice, 0.20f }, { rSlice, 0.24f },
+            { clicks, 0.0f }, { wetDry, 0.90f }, { volume, 0.80f } }),
+
+        P ("BITSLAPPED", {
+            { formA, 0.2f }, { formB, 1.0f }, { speedA, 0.50f }, { speedB, 0.25f },
+            { formOffset, 0.65f },
+            { lLarge, 0.20f }, { rLarge, 0.22f }, { lMid, 0.45f }, { rMid, 0.40f },
+            { lMicro, 0.35f }, { rMicro, 0.30f },
+            { lDice, 0.55f }, { rDice, 0.48f }, { lSlice, 0.35f }, { rSlice, 0.40f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.78f } }),
+
+        P ("ELASTIK COPYCATZ", {
+            { formA, 0.0f }, { formB, 0.6f }, { speedA, 0.18f }, { speedB, 0.30f },
+            { formOffset, 0.40f },
+            { lLarge, 0.78f }, { rLarge, 0.84f }, { lMid, 0.50f }, { rMid, 0.44f },
+            { lMicro, 0.15f }, { rMicro, 0.18f },
+            { lDice, 0.15f }, { rDice, 0.12f }, { lSlice, 0.45f }, { rSlice, 0.50f },
+            { clicks, 0.0f }, { wetDry, 0.75f }, { volume, 0.82f } }),
+
+        P ("BOOMERANG-ANG-ANG", {
+            { formA, 0.0f }, { formB, 0.0f }, { speedA, 0.12f }, { speedB, 0.22f },
+            { formOffset, 0.50f },
+            { lLarge, 0.88f }, { rLarge, 0.80f }, { lMid, 0.62f }, { rMid, 0.70f },
+            { lMicro, 0.05f }, { rMicro, 0.08f },
+            { lDice, 0.08f }, { rDice, 0.10f }, { lSlice, 0.30f }, { rSlice, 0.26f },
+            { clicks, 0.0f }, { wetDry, 0.70f }, { volume, 0.80f } }),
+
+        P ("SLIPPY SLIMEY STYLE", {
+            { formA, 1.0f }, { formB, 0.0f }, { speedA, 0.22f }, { speedB, 0.14f },
+            { formOffset, 0.70f },
+            { lLarge, 0.30f }, { rLarge, 0.34f }, { lMid, 0.55f }, { rMid, 0.50f },
+            { lMicro, 0.55f }, { rMicro, 0.60f },
+            { lDice, 0.18f }, { rDice, 0.22f }, { lSlice, 0.40f }, { rSlice, 0.36f },
+            { clicks, 0.0f }, { wetDry, 0.88f }, { volume, 0.80f } }),
+
+        P ("TADPOLE WALTZ", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.35f }, { speedB, 0.40f },
+            { formOffset, 0.33f },
+            { lLarge, 0.25f }, { rLarge, 0.45f }, { lMid, 0.35f }, { rMid, 0.20f },
+            { lMicro, 0.30f }, { rMicro, 0.42f },
+            { lDice, 0.35f }, { rDice, 0.20f }, { lSlice, 0.25f }, { rSlice, 0.45f },
+            { clicks, 1.0f }, { wetDry, 0.80f }, { volume, 0.80f } }),
+
+        P ("THE HARD PINK LIE", {
+            { formA, 0.4f }, { formB, 1.0f }, { speedA, 0.78f }, { speedB, 0.60f },
+            { formOffset, 0.85f },
+            { lLarge, 0.45f }, { rLarge, 0.50f }, { lMid, 0.70f }, { rMid, 0.66f },
+            { lMicro, 0.72f }, { rMicro, 0.78f },
+            { lDice, 0.70f }, { rDice, 0.75f }, { lSlice, 0.65f }, { rSlice, 0.70f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.72f } }),
+
+        P ("ALL SYSTEMS GLITCHOMINAL", {
+            { formA, 0.4f }, { formB, 0.4f }, { speedA, 1.0f }, { speedB, 0.9f },
+            { formOffset, 0.5f },
+            { lLarge, 1.0f }, { rLarge, 1.0f }, { lMid, 1.0f }, { rMid, 1.0f },
+            { lMicro, 1.0f }, { rMicro, 1.0f },
+            { lDice, 0.85f }, { rDice, 0.85f }, { lSlice, 0.85f }, { rSlice, 0.85f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.65f } })
+    };
+}
+
+int GlitchGirlAudioProcessor::getNumPrograms()
+{
+    return juce::jmax (1, (int) presets.size());
+}
+
+const juce::String GlitchGirlAudioProcessor::getProgramName (int index)
+{
+    if (juce::isPositiveAndBelow (index, (int) presets.size()))
+        return presets[(size_t) index].name;
+    return {};
+}
+
+void GlitchGirlAudioProcessor::setCurrentProgram (int index)
+{
+    using namespace GGParam;
+
+    if (! juce::isPositiveAndBelow (index, (int) presets.size()))
+        return;
+
+    currentProgram = index;
+
+    // Reset every control to its default first, so a preset never inherits
+    // leftovers from whatever was loaded before it.
+    static const char* allIDs[] = {
+        formA, formB, speedA, speedB, formOffset, wetDry, bypass,
+        lLarge, rLarge, lMid, rMid, lMicro, rMicro,
+        lDice, rDice, lSlice, rSlice, clicks,
+        volume, mute, tempoSync, division, freeze
+    };
+
+    for (auto* id : allIDs)
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (p->getDefaultValue());
+
+    for (const auto& [id, value] : presets[(size_t) index].values)
+        if (auto* p = apvts.getParameter (id))
+            p->setValueNotifyingHost (value);
 }
 
 //==============================================================================
@@ -120,6 +270,10 @@ void GlitchGirlAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     smoothedMix .setCurrentAndTargetValue (param (GGParam::wetDry));
     smoothedGain.setCurrentAndTargetValue (param (GGParam::volume));
 
+    scopeBuf.fill (0.0f);
+    scopeWrite.store (0);
+    levelFollower = 0.0f;
+
     juce::ignoreUnused (samplesPerBlock);
 }
 
@@ -136,7 +290,7 @@ bool GlitchGirlAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout
 
 //==============================================================================
 void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
-                                             juce::MidiBuffer&)
+                                             juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -149,23 +303,25 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     if (numChannels == 0 || numSamples == 0)
         return;
 
-    // ---- read parameters once per block -----------------------------------
-    const int   fA       = (int) param (GGParam::formA);
-    const int   fB       = (int) param (GGParam::formB);
-    const float spA      = param (GGParam::speedA);
-    const float spB      = param (GGParam::speedB);
-    const float offset   = param (GGParam::formOffset);
+    // ---- parameters --------------------------------------------------------
+    const int   fA     = (int) param (GGParam::formA);
+    const int   fB     = (int) param (GGParam::formB);
+    const float spA    = param (GGParam::speedA);
+    const float spB    = param (GGParam::speedB);
+    const float offset = param (GGParam::formOffset);
 
     const bool  bypassed = param (GGParam::bypass) > 0.5f;
     const bool  muted    = param (GGParam::mute)   > 0.5f;
     const bool  clicksOn = param (GGParam::clicks) > 0.5f;
+    const bool  syncOn   = param (GGParam::tempoSync) > 0.5f;
+    const int   divIdx   = juce::jlimit (0, kNumDivisions - 1, (int) param (GGParam::division));
 
     const float fbLL = param (GGParam::lLarge), fbRL = param (GGParam::rLarge);
     const float fbLM = param (GGParam::lMid),   fbRM = param (GGParam::rMid);
     const float fbLu = param (GGParam::lMicro), fbRu = param (GGParam::rMicro);
 
-    const float diceL = param (GGParam::lDice),  diceR = param (GGParam::rDice);
-    const float sliceL= param (GGParam::lSlice), sliceR= param (GGParam::rSlice);
+    const float diceL  = param (GGParam::lDice),  diceR  = param (GGParam::rDice);
+    const float sliceL = param (GGParam::lSlice), sliceR = param (GGParam::rSlice);
 
     smoothedMix .setTargetValue (param (GGParam::wetDry));
     smoothedGain.setTargetValue (muted ? 0.0f : param (GGParam::volume));
@@ -173,16 +329,75 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     formOscA.setRateHz (spA);
     formOscB.setRateHz (spB);
 
-    // Instant bypass: hand the dry signal straight back, untouched.
+    // ---- MIDI triggering ---------------------------------------------------
+    // C = dice hit, D = slice hit, E = freeze while held (any octave).
+    bool midiDice = false, midiSlice = false;
+
+    for (const auto meta : midiMessages)
+    {
+        const auto m = meta.getMessage();
+
+        if (m.isNoteOn())
+        {
+            switch (m.getNoteNumber() % 12)
+            {
+                case 0: midiDice  = true; break;
+                case 2: midiSlice = true; break;
+                case 4: midiFreezeHeld = true; break;
+                default: break;
+            }
+        }
+        else if (m.isNoteOff() && (m.getNoteNumber() % 12) == 4)
+        {
+            midiFreezeHeld = false;
+        }
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            midiFreezeHeld = false;
+        }
+    }
+
+    const bool freezeOn = (param (GGParam::freeze) > 0.5f) || midiFreezeHeld;
+    chanL.setFreeze (freezeOn);
+    chanR.setFreeze (freezeOn);
+
+    uint32_t hits = uiGlitchHits.load();
+
+    if (midiDice)
+    {
+        chanL.triggerDice (clockPeriod);
+        chanR.triggerDice (clockPeriod);
+        ++hits;
+    }
+    if (midiSlice)
+    {
+        chanL.triggerSlice();
+        chanR.triggerSlice();
+        ++hits;
+    }
+
+    // ---- instant bypass ----------------------------------------------------
     if (bypassed)
     {
-        if (muted)
-            buffer.clear();
+        if (muted) buffer.clear();
+        uiGlitchHits.store (hits);
         return;
     }
 
-    // Base delay times. The micro line is wobbled by form B, which is where the
-    // metallic comb movement in the original came from.
+    // ---- tempo sync --------------------------------------------------------
+    double syncedPeriod = 0.0;
+    if (syncOn)
+    {
+        double bpm = 120.0;
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition())
+                if (auto b = pos->getBpm())
+                    bpm = juce::jlimit (20.0, 300.0, *b);
+
+        const double secondsPerTick = kDivisions[divIdx].beats * 60.0 / bpm;
+        syncedPeriod = juce::jmax (16.0, secondsPerTick * sampleRate);
+    }
+
     const float largeBase = (float) (sampleRate * 0.375);
     const float midBase   = (float) (sampleRate * 0.092);
     const float microBase = (float) (sampleRate * 0.0068);
@@ -190,15 +405,19 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     float* left  = buffer.getWritePointer (0);
     float* right = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
 
+    int   localScopeWrite = scopeWrite.load();
+    float crushForUI = 0.0f;
+
     for (int n = 0; n < numSamples; ++n)
     {
         const float lfoA = formOscA.next (fA, 0.0f);
         const float lfoB = formOscB.next (fB, offset);
+        crushForUI = lfoA;
 
-        // Form B drives event density and the micro-delay wobble.
-        const int targetPeriod = juce::jmax (
-            16, (int) (sampleRate / (3.0 + (double) lfoB * 37.0)));
-        clockPeriod = targetPeriod;
+        // Free-running: form B drives event density. Synced: the grid does.
+        clockPeriod = syncOn
+            ? (int) syncedPeriod
+            : juce::jmax (16, (int) (sampleRate / (3.0 + (double) lfoB * 37.0)));
 
         bool tick = false;
         if (--clockCounter <= 0)
@@ -209,9 +428,9 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
         if (tick)
         {
-            chanL.onTick (diceL, sliceL, clockPeriod, clicksOn, 0.30f);
+            if (chanL.onTick (diceL, sliceL, clockPeriod, clicksOn, 0.30f)) ++hits;
             if (right != nullptr)
-                chanR.onTick (diceR, sliceR, clockPeriod, clicksOn, 0.30f);
+                if (chanR.onTick (diceR, sliceR, clockPeriod, clicksOn, 0.30f)) ++hits;
         }
 
         const float microMod = microBase * (1.0f + lfoB * 1.8f);
@@ -223,20 +442,39 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         const float mix  = smoothedMix.getNextValue();
         const float gain = smoothedGain.getNextValue();
 
-        left[n] = (dryL + (wetL - dryL) * mix) * gain;
+        const float outL = (dryL + (wetL - dryL) * mix) * gain;
+        left[n] = outL;
 
+        float outR = outL;
         if (right != nullptr)
         {
             const float dryR = right[n];
             const float wetR = chanR.process (dryR, fbRL, fbRM, fbRu,
                                               largeBase * 1.07f, midBase * 0.94f,
                                               microMod * 1.11f, lfoA);
-            right[n] = (dryR + (wetR - dryR) * mix) * gain;
+            outR = (dryR + (wetR - dryR) * mix) * gain;
+            right[n] = outR;
+        }
+
+        // ---- UI telemetry --------------------------------------------------
+        const float mono = 0.5f * (outL + outR);
+        const float rect = std::abs (mono);
+        levelFollower += (rect - levelFollower) * (rect > levelFollower ? 0.25f : 0.0025f);
+
+        if (++scopeDecim >= 4)
+        {
+            scopeDecim = 0;
+            scopeBuf[(size_t) localScopeWrite] = juce::jlimit (-1.0f, 1.0f, mono);
+            localScopeWrite = (localScopeWrite + 1) % scopeSize;
         }
     }
 
-    // Final safety net - this plugin is built to misbehave, but not to blow
-    // anyone's monitors up.
+    scopeWrite.store (localScopeWrite);
+    uiLevel.store (juce::jlimit (0.0f, 1.0f, levelFollower * 2.2f));
+    uiCrush.store (crushForUI);
+    uiGlitchHits.store (hits);
+
+    // Safety net - built to misbehave, not to blow up monitors.
     for (int ch = 0; ch < numChannels; ++ch)
     {
         auto* d = buffer.getWritePointer (ch);

@@ -47,17 +47,12 @@ target_compile_definitions(GlitchGirlNEO PUBLIC
 # Drop a PNG at Resources/panel.png (432x532 recommended) and it is compiled in
 # as the plugin background. With no file present the plugin draws its own panel.
 # ---------------------------------------------------------------------------
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/panel.png")
-    set(GG_PANEL_ART_FLAG 1)
-    juce_add_binary_data(GlitchGirlArt SOURCES Resources/panel.png)
-    target_link_libraries(GlitchGirlNEO PRIVATE GlitchGirlArt)
-    target_compile_definitions(GlitchGirlNEO PUBLIC GG_HAS_PANEL_ART=1)
-    message(STATUS "GlitchGirl: panel artwork found - compiling it in")
-else()
-    set(GG_PANEL_ART_FLAG 0)
-    target_compile_definitions(GlitchGirlNEO PUBLIC GG_HAS_PANEL_ART=0)
-    message(STATUS "GlitchGirl: no Resources/panel.png - using the drawn panel")
-endif()
+juce_add_binary_data(GlitchGirlArt SOURCES
+    Resources/panel.png          # default skin: base art + bodysuit overlay
+    Resources/panel_egg.png      # easter-egg skin: base art alone
+    Resources/mouth.png)         # audio-reactive mouth overlay
+
+target_link_libraries(GlitchGirlNEO PRIVATE GlitchGirlArt)
 
 target_link_libraries(GlitchGirlNEO PRIVATE
     juce::juce_audio_utils
@@ -132,17 +127,13 @@ if(GG_BUILD_VALIDATOR)
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_REPORT_APP_USAGE=0
-        JUCE_STANDALONE_APPLICATION=1
-        GG_HAS_PANEL_ART=${GG_PANEL_ART_FLAG})
+        JUCE_STANDALONE_APPLICATION=1)
 
     target_link_libraries(GGShot PRIVATE
         juce::juce_audio_utils
         juce::juce_dsp
+        GlitchGirlArt
         PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
-
-    if(GG_PANEL_ART_FLAG)
-        target_link_libraries(GGShot PRIVATE GlitchGirlArt)
-    endif()
 endif()

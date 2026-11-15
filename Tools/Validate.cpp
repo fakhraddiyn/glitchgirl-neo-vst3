@@ -76,12 +76,13 @@ int main (int argc, char** argv)
 
     std::cout << "  parameters: " << actual.joinIntoString (" | ") << std::endl;
 
-    // The VST3 wrapper adds its own host-level bypass on top of our 20. It must
+    // The VST3 wrapper adds its own host-level bypass on top of ours. It must
     // be held OFF or every measurement below is measuring a passthrough.
     auto* hostBypass = instance->getBypassParameter();
-    for (auto* p : params)
-        if (p != hostBypass && ! expected.contains (p->getName (64)))
-            hostBypass = p;     // fall back: the one name we don't recognise
+    if (hostBypass == nullptr)
+        for (auto* p : params)
+            if (p->getName (64) == "Bypass")      // the wrapper's own, not "INSTANT BYPASS"
+                hostBypass = p;
 
     if (hostBypass != nullptr)
     {
@@ -201,6 +202,8 @@ int main (int argc, char** argv)
 
     setParam ("INSTANT BYPASS", 0.0f);
     setParam ("MUTE VOLUME",    0.0f);
+    setParam ("FREEZE HOLD",    0.0f);   // left on, this test measures frozen silence
+    setParam ("TEMPO SYNC",     0.0f);   // free-running, so the clock is deterministic here
     setParam ("WET/DRY MIX",    1.0f);
     setParam ("OVERALL VOLUME", 1.0f);
     setParam ("L LARGE GLITCH LEVEL", 0.6f);
@@ -216,7 +219,7 @@ int main (int argc, char** argv)
 
     instance->reset();
 
-    double dryEnergy = 0.0, diffEnergy = 0.0;
+    double dryEnergy = 0.0, diffEnergy = 0.0, wetEnergy = 0.0;
     int    gatedSamples = 0, totalWet = 0;
 
     for (int block = 0; block < 120; ++block)
@@ -244,6 +247,7 @@ int main (int argc, char** argv)
             const float w = wet.getSample (0, n);
             dryEnergy  += (double) d * d;
             diffEnergy += (double) (w - d) * (w - d);
+            wetEnergy  += (double) w * w;
             if (std::abs (w) < 1.0e-4f) ++gatedSamples;
             ++totalWet;
         }
@@ -251,12 +255,19 @@ int main (int argc, char** argv)
 
     const double departure = std::sqrt (diffEnergy / juce::jmax (1.0, dryEnergy));
     const double gatedPct  = 100.0 * (double) gatedSamples / (double) juce::jmax (1, totalWet);
+    const double wetRms    = std::sqrt (wetEnergy / (double) juce::jmax (1, totalWet));
 
     std::cout << "  wet-vs-dry departure: " << departure
-              << "   gated samples: " << gatedPct << "%" << std::endl;
+              << "   gated: " << gatedPct << "%"
+              << "   wet rms: " << wetRms << std::endl;
 
     check (departure > 0.25, "wet path substantially alters the signal (not a passthrough)");
     check (gatedPct > 0.5,   "dice gating actually cuts holes in the audio");
+
+    // A dead output would sail past both checks above: silence differs from the
+    // dry signal completely and reads as 100% gated. Insist it is still audible.
+    check (wetRms > 0.02,    "wet output is audible, not silence masquerading as glitching");
+    check (gatedPct < 95.0,  "glitching leaves audio behind rather than killing the signal");
 
     // State round-trip.
     juce::MemoryBlock state;

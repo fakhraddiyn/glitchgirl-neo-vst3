@@ -70,6 +70,40 @@ the original's "sweeping, popping, random... whatever you want".
 
 ---
 
+## New in the 2026 rebuild
+
+Everything above is a reconstruction of the 2005 behaviour. These are additions:
+
+- **Tempo sync** — the glitch clock locks to host BPM at 1/1 through 1/32,
+  including triplets. The 2005 build free-ran, which is the single biggest gap
+  against current glitch plugins. Switch it off to get the original drift.
+- **MIDI triggering** — play the glitches instead of leaving them to chance.
+  Any octave: **C** fires a dice hit, **D** fires a slice, **E** holds freeze
+  for as long as the note is held.
+- **Freeze / hold** — latches the current buffer into a stutter loop. Available
+  as a button and over MIDI.
+- **Preset bank** — the original 2005 preset names, restored as working
+  presets. Slot 0 (`GLITCHGIRL DEFAULT`) deliberately matches the plugin's boot
+  state, because hosts skip "select program 0" when already on 0; every other
+  preset resets all parameters before applying, so none inherit leftovers.
+
+### Interface
+
+Controls sit directly on the artwork at the original cluster positions rather
+than in boxes. Hovering any control prints its full original name and value in
+the status strip, so the panel stays readable without captions everywhere.
+
+- **ART button** (top right), or **double-click bare artwork** — hides every
+  control for an unobstructed view of the panel. Click again to bring them back.
+- **The easter egg** is intact. The 2005 build shipped two panel states: the
+  base art and a 147x245 bodysuit overlay stamped at (155,151). The suit is the
+  default, as it was originally. *Triple-click her mouth* to toggle it.
+- **Reactive visuals** — her mouth moves with the output level (using the
+  original 62x37 MOUTH asset at its original position), the panel tears and
+  RGB-splits on glitch hits, and a live scope runs along the bottom.
+
+---
+
 ## Building
 
 Requires CMake 3.22+ and a C++17 compiler.
