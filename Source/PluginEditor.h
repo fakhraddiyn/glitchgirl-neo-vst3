@@ -13,6 +13,10 @@ namespace GGBreath
     extern float lift;        // peak vertical displacement, panel pixels
     extern float widen;       // peak horizontal expansion, fraction
     extern float bellyBias;   // 0 = chest led, 1 = belly led
+    extern float upperGain;   // extra motion in the upper chest, 0 = as captured
+    extern float motionGain;  // overall scale on the transferred field
+    extern float motionRate;  // loop speed multiplier
+    extern bool  useCaptured; // replay the baked field instead of the synthetic warp
 }
 
 //==============================================================================

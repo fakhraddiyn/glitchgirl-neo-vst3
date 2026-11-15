@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""
+Bakes a looping torso displacement field out of an animator's reference clip.
+
+The clip is an AI-animated version of the panel still: its pixels are a redraw
+and cannot be used, but the *motion* in it can. We remove the global zoom the
+tool added, measure dense optical flow against the first frame, resample that
+flow into panel coordinates and emit it as a C++ table the plugin replays by
+warping the original artwork.
+
+usage: bake_motion.py <clip.mp4> <out.h>
+"""
+import sys, subprocess, tempfile, glob, os
+import numpy as np
+import cv2
+
+# --- registration of the clip against the panel -----------------------------
+# Derived by template-matching the GLITCH TYPE plate (score 0.887) and
+# confirmed by aspect ratio: the clip covers this panel rect.
+PANEL_X0, PANEL_Y0 = -35.6, 132.4
+CLIP_SCALE         = 1.30          # clip pixels per panel pixel (at 672 wide)
+
+# torso box in panel space - matches the plugin's warp region
+TX0, TY0, TX1, TY1 = 152.0, 150.0, 308.0, 398.0
+
+COLS, ROWS   = 16, 24              # displacement grid
+USE_FRAMES   = 78                  # past this the de-zoom gets unreliable
+OUT_FRAMES   = 32                  # baked keyframes (ping-ponged -> 62 of loop)
+WORK_W       = 672
+
+
+def extract(clip):
+    d = tempfile.mkdtemp(prefix="bake_")
+    subprocess.run(["ffmpeg", "-v", "error", "-i", clip,
+                    "-vf", f"scale={WORK_W}:-1", os.path.join(d, "f%04d.png")],
+                   check=True)
+    return sorted(glob.glob(os.path.join(d, "f*.png")))
+
+
+def stabilise(g0, gi, orb, bf, k0, d0):
+    """Undo the global zoom/pan the animation tool applied."""
+    ki, di = orb.detectAndCompute(gi, None)
+    if di is None:
+        return None
+    m = sorted(bf.match(d0, di), key=lambda x: x.distance)[:400]
+    if len(m) < 20:
+        return None
+    src = np.float32([k0[x.queryIdx].pt for x in m]).reshape(-1, 1, 2)
+    dst = np.float32([ki[x.trainIdx].pt for x in m]).reshape(-1, 1, 2)
+    M, _ = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC,
+                                       ransacReprojThreshold=3.0)
+    if M is None:
+        return None
+    return cv2.warpAffine(gi, cv2.invertAffineTransform(M), (gi.shape[1], gi.shape[0]),
+                          flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+
+def panel_to_clip(px, py):
+    return ((px - PANEL_X0) * CLIP_SCALE, (py - PANEL_Y0) * CLIP_SCALE)
+
+
+def main():
+    clip, out = sys.argv[1], sys.argv[2]
+    frames = extract(clip)
+    g0 = cv2.imread(frames[0], cv2.IMREAD_GRAYSCALE)
+    H, W = g0.shape
+
+    orb = cv2.ORB_create(2500)
+    bf = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
+    k0, d0 = orb.detectAndCompute(g0, None)
+
+    n_use = min(USE_FRAMES, len(frames))
+    picks = np.linspace(0, n_use - 1, OUT_FRAMES).astype(int)
+
+    field = np.zeros((OUT_FRAMES, ROWS, COLS, 2), np.float32)
+
+    for fi, n in enumerate(picks):
+        gi = cv2.imread(frames[n], cv2.IMREAD_GRAYSCALE)
+        st = stabilise(g0, gi, orb, bf, k0, d0) if n > 0 else g0
+        if st is None:
+            field[fi] = field[fi - 1]
+            continue
+
+        flow = cv2.calcOpticalFlowFarneback(g0, st, None,
+                                            0.5, 5, 31, 3, 7, 1.5, 0)
+        # the redraw adds per-frame noise; smooth it hard
+        flow[..., 0] = cv2.GaussianBlur(flow[..., 0], (0, 0), 9)
+        flow[..., 1] = cv2.GaussianBlur(flow[..., 1], (0, 0), 9)
+
+        for r in range(ROWS):
+            for c in range(COLS):
+                pu = (c + 0.5) / COLS
+                pv = (r + 0.5) / ROWS
+                px = TX0 + (TX1 - TX0) * pu
+                py = TY0 + (TY1 - TY0) * pv
+                cx, cy = panel_to_clip(px, py)
+                if not (0 <= cx < W and 0 <= cy < H):
+                    continue
+                v = flow[int(cy), int(cx)]
+                # clip pixels -> panel pixels
+                field[fi, r, c] = v / CLIP_SCALE
+
+    # Remove any residual whole-body drift: the animator's figure wanders, we
+    # only want the local deformation.
+    for fi in range(OUT_FRAMES):
+        field[fi] -= np.median(field[fi].reshape(-1, 2), axis=0)
+
+    # Taper to zero at the torso edges so nothing rigid gets dragged along.
+    for r in range(ROWS):
+        for c in range(COLS):
+            u = (c + 0.5) / COLS
+            v = (r + 0.5) / ROWS
+            ku = np.sin(np.pi * u) ** 0.8
+            kv = 1.0 if v < 0.5 else max(0.0, 1.0 - (v - 0.5) / 0.5) ** 0.7
+            field[:, r, c] *= ku * kv
+
+    # Temporal smoothing, then anchor frame 0 at rest.
+    for r in range(ROWS):
+        for c in range(COLS):
+            for ch in range(2):
+                field[:, r, c, ch] = np.convolve(field[:, r, c, ch],
+                                                 np.ones(5) / 5.0, mode="same")
+    field -= field[0]
+
+    peak = np.abs(field).max()
+    print(f"baked {OUT_FRAMES} frames, grid {COLS}x{ROWS}, peak |d| = {peak:.2f} panel px")
+
+    with open(out, "w") as f:
+        f.write("// Generated by Tools/bake_motion.py - do not edit.\n")
+        f.write("// Torso displacement transferred from the animator's reference clip.\n")
+        f.write("// Values are panel-space pixels; the loop ping-pongs.\n#pragma once\n\n")
+        f.write("namespace GGMotion\n{\n")
+        f.write(f"    inline constexpr int   cols   = {COLS};\n")
+        f.write(f"    inline constexpr int   rows   = {ROWS};\n")
+        f.write(f"    inline constexpr int   frames = {OUT_FRAMES};\n")
+        f.write(f"    inline constexpr float boxX0  = {TX0}f;\n")
+        f.write(f"    inline constexpr float boxY0  = {TY0}f;\n")
+        f.write(f"    inline constexpr float boxX1  = {TX1}f;\n")
+        f.write(f"    inline constexpr float boxY1  = {TY1}f;\n\n")
+        f.write("    inline constexpr float field[frames][rows][cols][2] =\n    {\n")
+        for fi in range(OUT_FRAMES):
+            f.write("        {\n")
+            for r in range(ROWS):
+                vals = ", ".join(f"{{{field[fi,r,c,0]:.3f}f,{field[fi,r,c,1]:.3f}f}}"
+                                 for c in range(COLS))
+                f.write(f"            {{{vals}}},\n")
+            f.write("        },\n")
+        f.write("    };\n}\n")
+    print("wrote", out)
+
+
+if __name__ == "__main__":
+    main()

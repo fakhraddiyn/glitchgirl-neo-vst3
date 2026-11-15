@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "BinaryData.h"
+#include "GGMotion.h"
 
 //==============================================================================
 namespace GGBreath
@@ -8,6 +9,10 @@ namespace GGBreath
     float lift      = 1.7f;
     float widen     = 0.008f;
     float bellyBias = 0.0f;
+    float upperGain = 0.9f;
+    float motionGain = 1.0f;
+    float motionRate = 1.0f;
+    bool  useCaptured = true;
 }
 
 //==============================================================================
@@ -516,73 +521,56 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
     g.drawImage (baseArt, full.toFloat(), juce::RectanglePlacement::fillDestination);
 
     // ---- breathing ---------------------------------------------------------
-    // A 2D warp confined to her torso. The earlier version clipped bands to the
-    // full panel width, which breathed the armour, tubes and background
-    // machinery too. Displacement now falls off horizontally as well as
-    // vertically, so it dies out before it reaches anything rigid.
+    // Replays a displacement field transferred from the animator's reference
+    // clip (see Tools/bake_motion.py). The clip's pixels are an AI redraw and
+    // unusable, but its motion is not, so only the field was kept and it is
+    // applied to the original artwork here.
+    if (GGBreath::useCaptured)
     {
-        const double phase      = clock * (double) GGBreath::rateHz;
-        const float  chestDrive = breathCurve (phase);
-        const float  bellyDrive = breathCurve (phase - 0.09);   // diaphragm lags
+        // ping-pong the baked frames so the loop has no seam
+        const double span = (double) (GGMotion::frames - 1);
+        double t = clock * 0.52 * GGBreath::motionRate;
+        double u = std::fmod (t, 2.0);
+        if (u > 1.0) u = 2.0 - u;
+        const double fpos = u * span;
+        const int   f0 = juce::jlimit (0, GGMotion::frames - 1, (int) fpos);
+        const int   f1 = juce::jlimit (0, GGMotion::frames - 1, f0 + 1);
+        const float mix = (float) (fpos - f0);
 
-        // torso box in panel space - inside the armour on both sides
-        const float tx0 = 152.0f, tx1 = 308.0f;
-        const float ty0 = 150.0f, ty1 = 398.0f;
-
-        const int cols = 10, rows = 18;
-
-        // horizontal falloff: flat across the middle, easing to zero at the edges
-        auto hFall = [] (float xn)
-        {
-            const float pi = juce::MathConstants<float>::pi;
-            if (xn < 0.22f) return 0.5f * (1.0f - std::cos (pi * xn / 0.22f));
-            if (xn > 0.78f) return 0.5f * (1.0f - std::cos (pi * (1.0f - xn) / 0.22f));
-            return 1.0f;
-        };
+        const float bw = (GGMotion::boxX1 - GGMotion::boxX0) / GGMotion::cols;
+        const float bh = (GGMotion::boxY1 - GGMotion::boxY0) / GGMotion::rows;
 
         const auto wholeBase = full.toFloat();
         const juce::Rectangle<float> wholeSuit (155.0f * sx, 151.0f * sy,
                                                 147.0f * sx, 245.0f * sy);
 
-        for (int r = 0; r < rows; ++r)
+        for (int r = 0; r < GGMotion::rows; ++r)
         {
-            const float v0 = (float) r / rows, v1 = (float) (r + 1) / rows;
-            const float yn = 0.5f * (v0 + v1);
+            const float v = ((float) r + 0.5f) / GGMotion::rows;
+            // the captured clip is stiff across the upper chest; lift it
+            const float upper = 1.0f + GGBreath::upperGain
+                              * std::exp (-((v - 0.06f) / 0.22f) * ((v - 0.06f) / 0.22f));
 
-            // bellyBias slides the peak of the motion down the torso
-            const float peakY = 0.26f + 0.30f * GGBreath::bellyBias;
-            const float lift = GGBreath::lift * chestDrive * gaussAt (yn, peakY, 0.26f)
-                             + GGBreath::lift * 0.41f * chestDrive
-                               * std::pow (1.0f - yn, 1.4f);
-
-            for (int cIdx = 0; cIdx < cols; ++cIdx)
+            for (int cIdx = 0; cIdx < GGMotion::cols; ++cIdx)
             {
-                const float u0 = (float) cIdx / cols, u1 = (float) (cIdx + 1) / cols;
-                const float xn = 0.5f * (u0 + u1);
-                const float k  = hFall (xn);
-                if (k <= 0.001f) continue;
-
-                const float widen = GGBreath::widen * chestDrive * gaussAt (yn, 0.28f, 0.20f)
-                                  + GGBreath::widen * 0.75f * bellyDrive
-                                    * gaussAt (yn, 0.68f, 0.24f);
+                const auto& a = GGMotion::field[f0][r][cIdx];
+                const auto& b = GGMotion::field[f1][r][cIdx];
+                const float dx = (a[0] + (b[0] - a[0]) * mix) * GGBreath::motionGain * upper;
+                const float dy = (a[1] + (b[1] - a[1]) * mix) * GGBreath::motionGain * upper;
+                if (std::abs (dx) < 0.01f && std::abs (dy) < 0.01f) continue;
 
                 const juce::Rectangle<int> cell (
-                    (int) std::floor ((tx0 + (tx1 - tx0) * u0) * sx),
-                    (int) std::floor ((ty0 + (ty1 - ty0) * v0) * sy),
-                    (int) std::ceil  ((tx1 - tx0) / cols * sx) + 1,
-                    (int) std::ceil  ((ty1 - ty0) / rows * sy) + 1);
+                    (int) std::floor ((GGMotion::boxX0 + bw * cIdx) * sx),
+                    (int) std::floor ((GGMotion::boxY0 + bh * r) * sy),
+                    (int) std::ceil (bw * sx) + 1,
+                    (int) std::ceil (bh * sy) + 1);
 
                 auto place = [&] (const juce::Image& img, juce::Rectangle<float> whole)
                 {
-                    auto dest = whole;
-                    const float cxp = (tx0 + tx1) * 0.5f * sx;
-                    dest = dest.withWidth (whole.getWidth() * (1.0f + widen * k));
-                    dest.setX (cxp - (cxp - whole.getX()) * (1.0f + widen * k));
-                    dest.translate (0.0f, -lift * k * sy);
-
                     juce::Graphics::ScopedSaveState ss (g);
                     g.reduceClipRegion (cell);
-                    g.drawImage (img, dest, juce::RectanglePlacement::stretchToFit);
+                    g.drawImage (img, whole.translated (dx * sx, dy * sy),
+                                 juce::RectanglePlacement::stretchToFit);
                 };
 
                 place (baseArt, wholeBase);
@@ -591,14 +579,14 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
             }
         }
 
-        // suit outside the warped box still needs drawing
         if (! easterEgg && suitArt.isValid())
         {
             juce::Graphics::ScopedSaveState ss (g);
             juce::RectangleList<int> outside (full);
             outside.subtract (juce::Rectangle<int> (
-                (int) (tx0 * sx), (int) (ty0 * sy),
-                (int) ((tx1 - tx0) * sx) + 2, (int) ((ty1 - ty0) * sy) + 2));
+                (int) (GGMotion::boxX0 * sx), (int) (GGMotion::boxY0 * sy),
+                (int) ((GGMotion::boxX1 - GGMotion::boxX0) * sx) + 2,
+                (int) ((GGMotion::boxY1 - GGMotion::boxY0) * sy) + 2));
             g.reduceClipRegion (outside);
             g.drawImage (suitArt, wholeSuit, juce::RectanglePlacement::stretchToFit);
         }
