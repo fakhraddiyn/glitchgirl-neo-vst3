@@ -1,0 +1,51 @@
+# GlitchGirl NEO v1.0.0
+
+A 64-bit VST3 / AU rebuild of GlitchGirl NEO, originally released by Darkware
+for the KVR Christmas giveaway in 2005 as a 32-bit SynthEdit VST2 plugin.
+
+## Downloads
+
+| Platform | Format |
+|---|---|
+| Windows | VST3 |
+| macOS | VST3 + AU, universal (Intel + Apple Silicon) |
+| Linux | VST3 |
+
+Windows VST3 goes in `C:\Program Files\Common Files\VST3\`.
+
+**Note for Reason users:** Reason only gained VST3 support in 12.5. On older
+versions you'll need a VST2 shell such as Blue Cat's PatchWork to host it.
+
+## What's preserved from 2005
+
+All twenty original control names, their groupings, the original panel
+artwork and knob/switch graphics, and the original preset names - all
+recovered from the compiled `.dat`, since the SynthEdit project file was lost.
+
+The easter egg survives. Triple-click her mouth.
+
+## What's new
+
+- **Tempo sync** - the glitch clock locks to host BPM, 1/1 through 1/32
+  including triplets. Switch it off for the original free-running drift.
+- **MIDI triggering** - any octave: C fires a dice hit, D a slice, E holds
+  freeze while the note is held.
+- **Freeze / hold** - latches the buffer into a stutter loop.
+- **Preset bank** - the 2005 preset names as working presets.
+- **Art-only view** - ART button, or double-click the artwork.
+- **Reactive visuals** - audio-driven mouth, energy pulses through the hoses,
+  panel tear and RGB split on glitch hits, CRT sweep, live scope.
+
+## Known gaps
+
+- The torso breathing animation isn't in this release. Several approaches were
+  tried and none held up; it needs hand-drawn frames. The player is already in
+  the code, so it can land in a later build without changes elsewhere.
+- VST2 is not available. Steinberg stopped licensing the VST2 SDK in 2018.
+
+## Building
+
+See README.md. Windows and macOS builds come from CI, so no Mac is required.
+
+*Original plugin (C) 2005 Darkware. VST3 rebuild 2026.*
+*VST is a trademark of Steinberg Media Technologies GmbH.*
