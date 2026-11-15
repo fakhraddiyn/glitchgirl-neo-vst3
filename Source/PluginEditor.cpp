@@ -30,6 +30,25 @@ namespace
         return t;
     }
 
+    // Breath cycle: quick inhale, slower exhale, short rest. A sine wave reads
+    // as a mushy loop; lungs do not move like that.
+    float breathCurve (double phase)
+    {
+        phase -= std::floor (phase);
+        const float pi = juce::MathConstants<float>::pi;
+        if (phase < 0.34)                      // inhale, fast then easing off
+            return std::sin ((float) (phase / 0.34) * pi * 0.5f);
+        if (phase < 0.88)                      // exhale, longer
+            return 0.5f * (1.0f + std::cos ((float) ((phase - 0.34) / 0.54) * pi));
+        return 0.0f;                           // rest
+    }
+
+    inline float gaussAt (float y, float centre, float width)
+    {
+        const float d = (y - centre) / width;
+        return std::exp (-d * d);
+    }
+
     juce::Path tubePath (const Tube& t, float sx, float sy)
     {
         juce::Path p;
@@ -487,17 +506,68 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
     // ---- base artwork ------------------------------------------------------
     g.drawImage (baseArt, full.toFloat(), juce::RectanglePlacement::fillDestination);
 
-    // ---- bodysuit overlay, breathing ---------------------------------------
-    // Drawn as a separate layer so she can breathe; hiding it is the easter egg.
-    if (! easterEgg && suitArt.isValid())
+    // ---- breathing ---------------------------------------------------------
+    // Torso is redrawn in horizontal bands, each displaced by its own amount:
+    // the ribcage lifts and widens, the belly follows a beat later, and the
+    // motion falls to zero at the hips so she doesn't bob.
     {
-        const float breathe = 1.0f + 0.013f * (float) std::sin (clock * 1.05);
-        const float w = 147.0f * sx;
-        const float h = 245.0f * sy * breathe;
-        const float x = 155.0f * sx;
-        const float y = (151.0f + 245.0f) * sy - h;   // anchored at the waist
-        g.drawImage (suitArt, juce::Rectangle<float> (x, y, w, h),
-                     juce::RectanglePlacement::stretchToFit);
+        const double phase      = clock * 0.22;          // ~13 breaths a minute
+        const float  chestDrive = breathCurve (phase);
+        const float  bellyDrive = breathCurve (phase - 0.09);   // diaphragm lags
+
+        // panel-space torso span (shoulders down to hips)
+        const float topY = 150.0f, botY = 400.0f;
+        const int   bands = 30;
+
+        auto warpBand = [&] (const juce::Image& img,
+                             juce::Rectangle<float> whole,
+                             float by0, float by1, float yn)
+        {
+            const float lift  = 2.6f * chestDrive * gaussAt (yn, 0.26f, 0.26f)
+                              + 1.1f * chestDrive * std::pow (1.0f - yn, 1.4f);
+            const float widen = 0.013f * chestDrive * gaussAt (yn, 0.28f, 0.20f)
+                              + 0.010f * bellyDrive * gaussAt (yn, 0.68f, 0.24f);
+
+            auto dest = whole;
+            const float cxp = whole.getCentreX();
+            dest = dest.withWidth (whole.getWidth() * (1.0f + widen));
+            dest.setX (cxp - dest.getWidth() * 0.5f);
+            dest.translate (0.0f, -lift * sy);
+
+            juce::Graphics::ScopedSaveState ss (g);
+            g.reduceClipRegion (juce::Rectangle<int> (
+                0, (int) std::floor (by0), full.getWidth(),
+                (int) std::ceil (by1 - by0) + 1));
+            g.drawImage (img, dest, juce::RectanglePlacement::stretchToFit);
+        };
+
+        const auto wholeBase = full.toFloat();
+        const juce::Rectangle<float> wholeSuit (155.0f * sx, 151.0f * sy,
+                                                147.0f * sx, 245.0f * sy);
+
+        for (int i = 0; i < bands; ++i)
+        {
+            const float t0 = (float) i / bands, t1 = (float) (i + 1) / bands;
+            const float yn = 0.5f * (t0 + t1);
+            const float by0 = (topY + (botY - topY) * t0) * sy;
+            const float by1 = (topY + (botY - topY) * t1) * sy;
+
+            warpBand (baseArt, wholeBase, by0, by1, yn);          // skin
+            if (! easterEgg && suitArt.isValid())
+                warpBand (suitArt, wholeSuit, by0, by1, yn);      // bodysuit
+        }
+
+        // the suit above/below the warped span still needs drawing
+        if (! easterEgg && suitArt.isValid())
+        {
+            juce::Graphics::ScopedSaveState ss (g);
+            juce::RectangleList<int> outside (full);
+            outside.subtract (juce::Rectangle<int> (
+                0, (int) (topY * sy), full.getWidth(),
+                (int) ((botY - topY) * sy) + 2));
+            g.reduceClipRegion (outside);
+            g.drawImage (suitArt, wholeSuit, juce::RectanglePlacement::stretchToFit);
+        }
     }
 
     // ---- glitch tear on hits ----------------------------------------------

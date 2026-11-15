@@ -1,5 +1,5 @@
-// Renders the plugin editor to a PNG so the GUI can be reviewed without
-// installing the plugin in a DAW.
+// Renders the plugin editor to a PNG. Optional third argument advances the
+// animation clock, so a breath cycle can be sampled at chosen phases.
 
 #include <JuceHeader.h>
 #include "../Source/PluginProcessor.h"
@@ -11,36 +11,57 @@ int main (int argc, char** argv)
     juce::ScopedJuceInitialiser_GUI juceInit;
 
     const juce::File out { juce::String (argc > 1 ? argv[1] : "editor.png") };
-    const int scale = argc > 2 ? juce::String (argv[2]).getIntValue() : 2;
+    const int    scale   = argc > 2 ? juce::String (argv[2]).getIntValue() : 2;
+    const double seconds = argc > 3 ? juce::String (argv[3]).getDoubleValue() : 0.0;
+    const bool   artOnly = argc > 4 && juce::String (argv[4]) == "art";
 
     GlitchGirlAudioProcessor proc;
     proc.prepareToPlay (44100.0, 512);
 
-    std::unique_ptr<juce::AudioProcessorEditor> editor (proc.createEditor());
-    if (editor == nullptr) { std::cerr << "no editor" << std::endl; return 1; }
+    std::unique_ptr<GlitchGirlAudioProcessorEditor> ed (
+        dynamic_cast<GlitchGirlAudioProcessorEditor*> (proc.createEditor()));
+    if (ed == nullptr) { std::cerr << "no editor" << std::endl; return 1; }
 
-    const int w = editor->getWidth()  * scale;
-    const int h = editor->getHeight() * scale;
-    editor->setSize (w, h);
+    ed->setSize (432 * scale, 532 * scale);
+    if (artOnly) ed->demoSetArtOnly (true);
 
-    // Let the layout settle before snapshotting.
-    editor->resized();
+    // step the clock forward in small increments so the breath driver lands
+    // exactly where it would in real time
+    const double step = 1.0 / 120.0;
+    for (double t = 0.0; t < seconds; t += step)
+        ed->demoAdvance (step);
 
-    juce::Image img (juce::Image::ARGB, w, h, true);
+    juce::PNGImageFormat png;
+
+    // argv[5] = frame count -> render a sequence covering `seconds`
+    const int frames = argc > 5 ? juce::String (argv[5]).getIntValue() : 0;
+
+    if (frames > 1)
     {
-        juce::Graphics g (img);
-        editor->paintEntireComponent (g, true);
+        out.createDirectory();
+        const double dt = seconds / frames;
+        for (int i = 0; i < frames; ++i)
+        {
+            juce::Image img (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
+            { juce::Graphics g (img); ed->paintEntireComponent (g, true); }
+            const auto f = out.getChildFile ("s" + juce::String (i).paddedLeft ('0', 4) + ".png");
+            f.deleteFile();
+            if (auto os = std::unique_ptr<juce::FileOutputStream> (f.createOutputStream()))
+                png.writeImageToStream (img, *os);
+            for (double t = 0.0; t < dt; t += step) ed->demoAdvance (step);
+        }
+        std::cout << "wrote " << frames << " frames to " << out.getFullPathName() << std::endl;
+    }
+    else
+    {
+        juce::Image img (juce::Image::ARGB, ed->getWidth(), ed->getHeight(), true);
+        { juce::Graphics g (img); ed->paintEntireComponent (g, true); }
+        out.deleteFile();
+        if (auto os = std::unique_ptr<juce::FileOutputStream> (out.createOutputStream()))
+            png.writeImageToStream (img, *os);
+        std::cout << "wrote " << out.getFullPathName() << "  t=" << seconds << "s" << std::endl;
     }
 
-    out.deleteFile();
-    juce::PNGImageFormat png;
-    std::unique_ptr<juce::FileOutputStream> os (out.createOutputStream());
-    if (os == nullptr) { std::cerr << "cannot write" << std::endl; return 1; }
-    png.writeImageToStream (img, *os);
-
-    std::cout << "wrote " << out.getFullPathName()
-              << "  (" << w << "x" << h << ")" << std::endl;
-
-    editor.reset();
+    ed.reset();
     return 0;
 }
