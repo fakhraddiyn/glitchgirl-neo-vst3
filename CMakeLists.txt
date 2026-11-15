@@ -1,0 +1,148 @@
+cmake_minimum_required(VERSION 3.22)
+
+project(GlitchGirlNEO VERSION 2.0.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(APPLE)
+    set(CMAKE_OSX_DEPLOYMENT_TARGET "10.13" CACHE STRING "Minimum macOS version")
+    set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "macOS architectures")
+endif()
+
+add_subdirectory(JUCE)
+
+juce_add_plugin(GlitchGirlNEO
+    COMPANY_NAME            "Darkware"
+    PLUGIN_MANUFACTURER_CODE Dkwr
+    PLUGIN_CODE             Ggn2
+    FORMATS                 VST3 AU Standalone
+    PRODUCT_NAME            "GlitchGirl NEO"
+    DESCRIPTION             "Glitch / stutter / delay destruction unit"
+    IS_SYNTH                FALSE
+    NEEDS_MIDI_INPUT        FALSE
+    NEEDS_MIDI_OUTPUT       FALSE
+    IS_MIDI_EFFECT          FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES         "Fx" "Distortion" "Delay"
+    AU_MAIN_TYPE            kAudioUnitType_Effect
+    BUNDLE_ID               net.jackdark.darkware.glitchgirlneo)
+
+juce_generate_juce_header(GlitchGirlNEO)
+
+target_sources(GlitchGirlNEO PRIVATE
+    Source/PluginProcessor.cpp
+    Source/PluginEditor.cpp)
+
+target_compile_definitions(GlitchGirlNEO PUBLIC
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_DISPLAY_SPLASH_SCREEN=0
+    JUCE_REPORT_APP_USAGE=0)
+
+# ---------------------------------------------------------------------------
+# Optional panel artwork.
+# Drop a PNG at Resources/panel.png (432x532 recommended) and it is compiled in
+# as the plugin background. With no file present the plugin draws its own panel.
+# ---------------------------------------------------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/panel.png")
+    set(GG_PANEL_ART_FLAG 1)
+    juce_add_binary_data(GlitchGirlArt SOURCES Resources/panel.png)
+    target_link_libraries(GlitchGirlNEO PRIVATE GlitchGirlArt)
+    target_compile_definitions(GlitchGirlNEO PUBLIC GG_HAS_PANEL_ART=1)
+    message(STATUS "GlitchGirl: panel artwork found - compiling it in")
+else()
+    set(GG_PANEL_ART_FLAG 0)
+    target_compile_definitions(GlitchGirlNEO PUBLIC GG_HAS_PANEL_ART=0)
+    message(STATUS "GlitchGirl: no Resources/panel.png - using the drawn panel")
+endif()
+
+target_link_libraries(GlitchGirlNEO PRIVATE
+    juce::juce_audio_utils
+    juce::juce_dsp
+    PUBLIC
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags)
+
+# ---------------------------------------------------------------------------
+# Headless validator: loads the built VST3 and hammers it with audio.
+#   cmake --build build --target GGValidate
+# ---------------------------------------------------------------------------
+option(GG_BUILD_VALIDATOR "Build the headless VST3 validator" ON)
+
+if(GG_BUILD_VALIDATOR)
+    juce_add_console_app(GGValidate PRODUCT_NAME "GGValidate")
+
+    target_sources(GGValidate PRIVATE Tools/Validate.cpp)
+
+    juce_generate_juce_header(GGValidate)
+
+    target_compile_definitions(GGValidate PUBLIC
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_VST=0
+        JUCE_PLUGINHOST_AU=0
+        JUCE_PLUGINHOST_LADSPA=0
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_REPORT_APP_USAGE=0)
+
+    target_link_libraries(GGValidate PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_dsp
+        PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    # Offline demo renderer
+    juce_add_console_app(GGRender PRODUCT_NAME "GGRender")
+    target_sources(GGRender PRIVATE Tools/Render.cpp)
+    juce_generate_juce_header(GGRender)
+
+    target_compile_definitions(GGRender PUBLIC
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_VST=0
+        JUCE_PLUGINHOST_AU=0
+        JUCE_PLUGINHOST_LADSPA=0
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_REPORT_APP_USAGE=0)
+
+    target_link_libraries(GGRender PRIVATE
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_audio_formats
+        juce::juce_dsp
+        PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    # GUI snapshot tool
+    juce_add_console_app(GGShot PRODUCT_NAME "GGShot")
+    target_sources(GGShot PRIVATE Tools/Shot.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+    juce_generate_juce_header(GGShot)
+
+    target_compile_definitions(GGShot PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_REPORT_APP_USAGE=0
+        JUCE_STANDALONE_APPLICATION=1
+        GG_HAS_PANEL_ART=${GG_PANEL_ART_FLAG})
+
+    target_link_libraries(GGShot PRIVATE
+        juce::juce_audio_utils
+        juce::juce_dsp
+        PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    if(GG_PANEL_ART_FLAG)
+        target_link_libraries(GGShot PRIVATE GlitchGirlArt)
+    endif()
+endif()

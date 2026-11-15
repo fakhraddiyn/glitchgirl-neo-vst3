@@ -1,0 +1,179 @@
+# GlitchGirl NEO — VST3
+
+A 64-bit VST3 / AU rebuild of **GlitchGirl NEO**, originally released by Darkware
+for the KVR Christmas giveaway in 2005 as a 32-bit SynthEdit VST2 plugin.
+
+Built with JUCE. Compiles to VST3 (Windows, macOS, Linux), AU (macOS) and a
+standalone app.
+
+---
+
+## Why this is a rebuild and not a port
+
+The original `.se1` SynthEdit project file no longer exists — only the compiled
+`GLITCHGIRL-NEO.DLL` and its `.dat` payload. A compiled SynthEdit plugin can't be
+converted back into a project, so there was no "re-export as VST3" path available.
+
+On top of that, the original patch depended on four third-party SynthEdit modules,
+all 32-bit only:
+
+| Module | Role | Author |
+|---|---|---|
+| `LP-BitCrush.sep` v1.1 | bit-crush / downsample | L. Putnam (UCSB) |
+| `LP_Clock.sep` v1.3 | glitch timing clock | L. Putnam (UCSB) |
+| `EVM LFO.sem` | glitch-character LFO | Etric Van Mayer |
+| `Scope2.sem` | scope display | Jeff McClintock (SynthEdit's author) |
+
+64-bit SynthEdit requires 64-bit modules, and these were never rebuilt. So even
+the SynthEdit route would have meant recreating their behaviour from scratch.
+
+**What is faithfully recovered** (read directly out of the original `.dat`):
+the plugin identity, all 20 control names, the control groupings, and the
+original preset names.
+
+**What is reconstructed**: the DSP itself. The original patch wiring wasn't
+recoverable — only its module list and control names. The signal flow below is
+built to match what those controls say they do, as documented in Darkware's own
+2005 control-map image.
+
+---
+
+## Signal flow
+
+```
+input
+  ├─ delay network (per channel, independent L/R)
+  │    ├─ LARGE  tap ~375 ms   <- "L/R LARGE GLITCH LEVEL"  (level + feedback)
+  │    ├─ MID    tap ~92 ms    <- "L/R MID GLITCH LEVEL"
+  │    └─ MICRO  tap ~7 ms     <- "L/R MICRO GLITCH LEVEL"  (wobbled by form B)
+  │
+  ├─ dice / slice engine, clocked, independent L/R
+  │    ├─ DICE  -> gates holes in the audio      <- "L/R DICE POINT"
+  │    └─ SLICE -> captures and repeats a slice  <- "L/R SLICE POINT"
+  │
+  ├─ bit crush + downsample, depth driven by glitch form A
+  ├─ random stereo clicks                        <- "RANDOM STEREO CLICKS ON/OFF"
+  ├─ wet/dry mix                                 <- "WET/DRY MIX"
+  └─ volume / mute                               <- "OVERALL VOLUME", "MUTE VOLUME"
+```
+
+Two **glitch form** oscillators drive the character:
+
+- **Form A** modulates the crush depth — this is "what kind of glitch".
+- **Form B** modulates event density (the clock rate) and the micro-delay wobble.
+- **A & B OFFSET** phase-shifts B against A, which de-correlates the two layers.
+
+Forms available: `SWEEP`, `POP`, `RANDOM`, `STAIR`, `PULSE`, `CHAOS` — covering
+the original's "sweeping, popping, random... whatever you want".
+
+`INSTANT BYPASS` returns the dry signal bit-for-bit, so it's a true A/B.
+
+---
+
+## Building
+
+Requires CMake 3.22+ and a C++17 compiler.
+
+```bash
+git clone <this repo> glitchgirl && cd glitchgirl
+git clone https://github.com/juce-framework/JUCE.git JUCE
+cmake -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+```
+
+Linux also needs:
+
+```bash
+sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxrandr-dev \
+  libxinerama-dev libxcursor-dev libxcomposite-dev libxi-dev \
+  libfreetype-dev libfontconfig1-dev libgl1-mesa-dev
+```
+
+Output lands in `build/GlitchGirlNEO_artefacts/Release/`.
+
+### Windows and macOS builds without owning either machine
+
+This repo ships with CI already set up. Create an empty GitHub repo, then:
+
+```bash
+git remote add origin git@github.com:<you>/glitchgirl-neo-vst3.git
+git push -u origin main
+```
+
+`.github/workflows/build.yml` then builds Windows, macOS and Linux on GitHub's
+machines and uploads each as a downloadable artifact (Actions tab → latest run
+→ Artifacts). Push a `v*` tag (e.g. `v2.0.0`) and it also attaches zipped
+builds to a GitHub release.
+
+macOS builds are universal (Intel + Apple Silicon).
+
+### Why there's no cross-compiled Windows build
+
+Cross-compiling Windows binaries from Linux with MinGW does not work with
+JUCE 9, and the reasons are structural rather than fixable with flags:
+
+1. `juce_TargetPlatform.h` rejects MinGW with `#error`, and only sets
+   `JUCE_64BIT` under MSVC — so even patched, it mis-detects as 32-bit.
+2. `juce_gui_basics.cpp` unconditionally includes `d2d1_3.h`, `d3d11_2.h` and
+   `dxgi1_3.h`. MinGW-w64 11 ships none of them (it stops at `d2d1_1.h`), and
+   there is no flag to disable JUCE 9's Direct2D backend.
+3. JUCE's Windows COM code uses `__uuidof`, which GCC does not implement at
+   all. Only a clang-based MinGW could get past this.
+
+Use the CI above, or build on a real Windows machine with MSVC. Both use the
+supported toolchain, which matters for a binary other people will install.
+
+---
+
+## Panel artwork
+
+The plugin draws its own panel by default. To use custom artwork, drop a PNG at:
+
+```
+Resources/panel.png        (432 x 532 recommended — the original panel size)
+```
+
+CMake picks it up automatically and compiles it in; controls are drawn on top
+with a darkening layer for legibility. No file, no problem — it falls back to
+the drawn panel.
+
+The original 2005 panel art and knob filmstrips were recovered from the `.dat`
+and are not included here; drop in whichever version you want to ship.
+
+---
+
+## Verifying a build
+
+Two headless tools build alongside the plugin:
+
+```bash
+# load the VST3, hammer it with random + extreme parameter states
+./build/GGValidate_artefacts/Release/GGValidate \
+  "build/GlitchGirlNEO_artefacts/Release/VST3/GlitchGirl NEO.vst3"
+
+# render demo audio through it
+./build/GGRender_artefacts/Release/GGRender \
+  "build/GlitchGirlNEO_artefacts/Release/VST3/GlitchGirl NEO.vst3" ./demo
+```
+
+`GGValidate` checks that all 20 original control names are present, that no
+parameter combination produces NaN/Inf or runaway gain, that `INSTANT BYPASS`
+is bit-transparent, that state saves and reloads, and — importantly — that the
+wet path genuinely alters the signal rather than quietly passing it through.
+
+It runs automatically in CI on Linux.
+
+---
+
+## Original preset names
+
+Recovered from the 2005 project data, for whoever wants to rebuild the preset
+bank: `CLEAN SLATE`, `BITSLAPPED`, `BOOMERANG-ANG-ANG`, `COLD 'N' STUTTERIN'`,
+`ELASTIK COPYCATZ`, `LAZER GLITCHES`, `SLIPPY SLIMEY STYLE`, `TADPOLE WALTZ`,
+`THE HARD PINK LIE`, `BLITCHES DXXX`, `SAVE A PIG TODAY`,
+`ALL SYSTEMS GLITCHOMINAL`.
+
+---
+
+*Original plugin (C) 2005 Darkware. VST3 rebuild 2026.*
+*VST is a trademark of Steinberg Media Technologies GmbH.*
