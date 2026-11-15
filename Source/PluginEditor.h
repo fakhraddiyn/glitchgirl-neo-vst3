@@ -5,6 +5,17 @@
 #include <functional>
 
 //==============================================================================
+// Breathing tuning. Exposed so variants can be rendered without a rebuild.
+//==============================================================================
+namespace GGBreath
+{
+    extern float rateHz;      // breath cycles per second
+    extern float lift;        // peak vertical displacement, panel pixels
+    extern float widen;       // peak horizontal expansion, fraction
+    extern float bellyBias;   // 0 = chest led, 1 = belly led
+}
+
+//==============================================================================
 // Shared palette.
 //==============================================================================
 namespace GGCol

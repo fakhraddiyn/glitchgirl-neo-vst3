@@ -15,6 +15,12 @@ int main (int argc, char** argv)
     const double seconds = argc > 3 ? juce::String (argv[3]).getDoubleValue() : 0.0;
     const bool   artOnly = argc > 4 && juce::String (argv[4]) == "art";
 
+    // argv[6..9]: rate, lift, widen, bellyBias
+    if (argc > 6) GGBreath::rateHz    = (float) juce::String (argv[6]).getDoubleValue();
+    if (argc > 7) GGBreath::lift      = (float) juce::String (argv[7]).getDoubleValue();
+    if (argc > 8) GGBreath::widen     = (float) juce::String (argv[8]).getDoubleValue();
+    if (argc > 9) GGBreath::bellyBias = (float) juce::String (argv[9]).getDoubleValue();
+
     GlitchGirlAudioProcessor proc;
     proc.prepareToPlay (44100.0, 512);
 

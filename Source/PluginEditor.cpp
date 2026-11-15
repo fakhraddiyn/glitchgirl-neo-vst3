@@ -2,6 +2,15 @@
 #include "BinaryData.h"
 
 //==============================================================================
+namespace GGBreath
+{
+    float rateHz    = 0.22f;
+    float lift      = 1.7f;
+    float widen     = 0.008f;
+    float bellyBias = 0.0f;
+}
+
+//==============================================================================
 namespace
 {
     juce::Image loadPng (const char* data, int size)
@@ -507,64 +516,89 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
     g.drawImage (baseArt, full.toFloat(), juce::RectanglePlacement::fillDestination);
 
     // ---- breathing ---------------------------------------------------------
-    // Torso is redrawn in horizontal bands, each displaced by its own amount:
-    // the ribcage lifts and widens, the belly follows a beat later, and the
-    // motion falls to zero at the hips so she doesn't bob.
+    // A 2D warp confined to her torso. The earlier version clipped bands to the
+    // full panel width, which breathed the armour, tubes and background
+    // machinery too. Displacement now falls off horizontally as well as
+    // vertically, so it dies out before it reaches anything rigid.
     {
-        const double phase      = clock * 0.22;          // ~13 breaths a minute
+        const double phase      = clock * (double) GGBreath::rateHz;
         const float  chestDrive = breathCurve (phase);
         const float  bellyDrive = breathCurve (phase - 0.09);   // diaphragm lags
 
-        // panel-space torso span (shoulders down to hips)
-        const float topY = 150.0f, botY = 400.0f;
-        const int   bands = 30;
+        // torso box in panel space - inside the armour on both sides
+        const float tx0 = 152.0f, tx1 = 308.0f;
+        const float ty0 = 150.0f, ty1 = 398.0f;
 
-        auto warpBand = [&] (const juce::Image& img,
-                             juce::Rectangle<float> whole,
-                             float by0, float by1, float yn)
+        const int cols = 10, rows = 18;
+
+        // horizontal falloff: flat across the middle, easing to zero at the edges
+        auto hFall = [] (float xn)
         {
-            const float lift  = 2.6f * chestDrive * gaussAt (yn, 0.26f, 0.26f)
-                              + 1.1f * chestDrive * std::pow (1.0f - yn, 1.4f);
-            const float widen = 0.013f * chestDrive * gaussAt (yn, 0.28f, 0.20f)
-                              + 0.010f * bellyDrive * gaussAt (yn, 0.68f, 0.24f);
-
-            auto dest = whole;
-            const float cxp = whole.getCentreX();
-            dest = dest.withWidth (whole.getWidth() * (1.0f + widen));
-            dest.setX (cxp - dest.getWidth() * 0.5f);
-            dest.translate (0.0f, -lift * sy);
-
-            juce::Graphics::ScopedSaveState ss (g);
-            g.reduceClipRegion (juce::Rectangle<int> (
-                0, (int) std::floor (by0), full.getWidth(),
-                (int) std::ceil (by1 - by0) + 1));
-            g.drawImage (img, dest, juce::RectanglePlacement::stretchToFit);
+            const float pi = juce::MathConstants<float>::pi;
+            if (xn < 0.22f) return 0.5f * (1.0f - std::cos (pi * xn / 0.22f));
+            if (xn > 0.78f) return 0.5f * (1.0f - std::cos (pi * (1.0f - xn) / 0.22f));
+            return 1.0f;
         };
 
         const auto wholeBase = full.toFloat();
         const juce::Rectangle<float> wholeSuit (155.0f * sx, 151.0f * sy,
                                                 147.0f * sx, 245.0f * sy);
 
-        for (int i = 0; i < bands; ++i)
+        for (int r = 0; r < rows; ++r)
         {
-            const float t0 = (float) i / bands, t1 = (float) (i + 1) / bands;
-            const float yn = 0.5f * (t0 + t1);
-            const float by0 = (topY + (botY - topY) * t0) * sy;
-            const float by1 = (topY + (botY - topY) * t1) * sy;
+            const float v0 = (float) r / rows, v1 = (float) (r + 1) / rows;
+            const float yn = 0.5f * (v0 + v1);
 
-            warpBand (baseArt, wholeBase, by0, by1, yn);          // skin
-            if (! easterEgg && suitArt.isValid())
-                warpBand (suitArt, wholeSuit, by0, by1, yn);      // bodysuit
+            // bellyBias slides the peak of the motion down the torso
+            const float peakY = 0.26f + 0.30f * GGBreath::bellyBias;
+            const float lift = GGBreath::lift * chestDrive * gaussAt (yn, peakY, 0.26f)
+                             + GGBreath::lift * 0.41f * chestDrive
+                               * std::pow (1.0f - yn, 1.4f);
+
+            for (int cIdx = 0; cIdx < cols; ++cIdx)
+            {
+                const float u0 = (float) cIdx / cols, u1 = (float) (cIdx + 1) / cols;
+                const float xn = 0.5f * (u0 + u1);
+                const float k  = hFall (xn);
+                if (k <= 0.001f) continue;
+
+                const float widen = GGBreath::widen * chestDrive * gaussAt (yn, 0.28f, 0.20f)
+                                  + GGBreath::widen * 0.75f * bellyDrive
+                                    * gaussAt (yn, 0.68f, 0.24f);
+
+                const juce::Rectangle<int> cell (
+                    (int) std::floor ((tx0 + (tx1 - tx0) * u0) * sx),
+                    (int) std::floor ((ty0 + (ty1 - ty0) * v0) * sy),
+                    (int) std::ceil  ((tx1 - tx0) / cols * sx) + 1,
+                    (int) std::ceil  ((ty1 - ty0) / rows * sy) + 1);
+
+                auto place = [&] (const juce::Image& img, juce::Rectangle<float> whole)
+                {
+                    auto dest = whole;
+                    const float cxp = (tx0 + tx1) * 0.5f * sx;
+                    dest = dest.withWidth (whole.getWidth() * (1.0f + widen * k));
+                    dest.setX (cxp - (cxp - whole.getX()) * (1.0f + widen * k));
+                    dest.translate (0.0f, -lift * k * sy);
+
+                    juce::Graphics::ScopedSaveState ss (g);
+                    g.reduceClipRegion (cell);
+                    g.drawImage (img, dest, juce::RectanglePlacement::stretchToFit);
+                };
+
+                place (baseArt, wholeBase);
+                if (! easterEgg && suitArt.isValid())
+                    place (suitArt, wholeSuit);
+            }
         }
 
-        // the suit above/below the warped span still needs drawing
+        // suit outside the warped box still needs drawing
         if (! easterEgg && suitArt.isValid())
         {
             juce::Graphics::ScopedSaveState ss (g);
             juce::RectangleList<int> outside (full);
             outside.subtract (juce::Rectangle<int> (
-                0, (int) (topY * sy), full.getWidth(),
-                (int) ((botY - topY) * sy) + 2));
+                (int) (tx0 * sx), (int) (ty0 * sy),
+                (int) ((tx1 - tx0) * sx) + 2, (int) ((ty1 - ty0) * sy) + 2));
             g.reduceClipRegion (outside);
             g.drawImage (suitArt, wholeSuit, juce::RectanglePlacement::stretchToFit);
         }
