@@ -90,11 +90,12 @@ void FilmKnob::mouseExit (const juce::MouseEvent& e)
 //==============================================================================
 FilmButton::FilmButton (juce::AudioProcessorValueTreeState& state,
                         const juce::String& paramID, const juce::String& displayName,
-                        const juce::Image& strip)
-    : juce::Button (displayName), name (displayName), film (strip)
+                        const juce::Image& strip, int frameCount, int onFrame)
+    : juce::Button (displayName), name (displayName), film (strip),
+      frames (juce::jmax (1, frameCount)), onIdx (onFrame)
 {
     setClickingTogglesState (true);
-    if (film.isValid()) { fw = film.getWidth(); fh = film.getHeight() / 2; }
+    if (film.isValid()) { fw = film.getWidth(); fh = film.getHeight() / frames; }
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         state, paramID, *this);
 }
@@ -102,7 +103,7 @@ FilmButton::FilmButton (juce::AudioProcessorValueTreeState& state,
 void FilmButton::paintButton (juce::Graphics& g, bool, bool)
 {
     if (! film.isValid()) return;
-    const int idx = getToggleState() ? 1 : 0;
+    const int idx = getToggleState() ? onIdx : 0;
     g.drawImage (film, 0, 0, getWidth(), getHeight(), 0, idx * fh, fw, fh, false);
 }
 
@@ -169,6 +170,38 @@ void FilmFader::mouseExit (const juce::MouseEvent& e)
 }
 
 //==============================================================================
+FilmStep::FilmStep (const juce::Image& strip, const juce::String& tip)
+    : juce::Button (tip), film (strip)
+{
+    if (film.isValid()) { fw = film.getWidth(); fh = film.getHeight() / 2; }
+}
+
+void FilmStep::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    if (! film.isValid()) return;
+    const int idx = (down || over) ? 1 : 0;
+    g.drawImage (film, 0, 0, getWidth(), getHeight(), 0, idx * fh, fw, fh, false);
+}
+
+//==============================================================================
+void FilmLcd::paint (juce::Graphics& g)
+{
+    if (lcd.isValid())
+        g.drawImage (lcd, getLocalBounds().toFloat(),
+                     juce::RectanglePlacement::stretchToFit, false);
+    else
+    {
+        g.setColour (juce::Colours::black);
+        g.fillRect (getLocalBounds());
+    }
+
+    g.setColour (juce::Colour (0xff6bff7a));
+    g.setFont (juce::Font (juce::FontOptions (10.0f).withStyle ("Bold")));
+    g.drawFittedText (label, getLocalBounds().reduced (5, 0),
+                      juce::Justification::centredLeft, 1);
+}
+
+//==============================================================================
 void GGScope::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
@@ -209,34 +242,39 @@ GlitchGirlAudioProcessorEditor::Content::Content (GlitchGirlAudioProcessor& p)
     ledRed   = loadPng (BinaryData::led_red_png,     BinaryData::led_red_pngSize);
     ledGreen = loadPng (BinaryData::led_green_png,   BinaryData::led_green_pngSize);
     faderArt = loadPng (BinaryData::fader_png,       BinaryData::fader_pngSize);
+    lcdArt   = loadPng (BinaryData::lcd_png,         BinaryData::lcd_pngSize);
+    arrowL   = loadPng (BinaryData::arrow_l_png,     BinaryData::arrow_l_pngSize);
+    arrowR   = loadPng (BinaryData::arrow_r_png,     BinaryData::arrow_r_pngSize);
+    btnGreen = loadPng (BinaryData::btn_green_png,   BinaryData::btn_green_pngSize);
+    rockerArt= loadPng (BinaryData::rocker_png,      BinaryData::rocker_pngSize);
 
     auto& st = proc.apvts;
 
     // ---- BYPASS: the big 0..100 knob with the red LED beneath --------------
-    addKnob (GGParam::wetDry, "WET/DRY MIX", 47, 47, knobBig, 46, 50, 36, 46, 50);
-    addButton (GGParam::bypass, "INSTANT BYPASS", 46, 92);
+    addKnob (GGParam::wetDry, "WET/DRY MIX", 40, 48, knobBig, 46, 50, 36, 46, 50);
+    addButton (GGParam::bypass, "INSTANT BYPASS", 41, 92);
 
     // ---- GLITCH TYPE: five green-pointer knobs -----------------------------
-    addKnob (GGParam::formA,      "GLITCH FORM SELECTION A",     70, 150, knobGreen, 40, 40, 39, 31, 31);
-    addKnob (GGParam::formB,      "GLITCH FORM SELECTION B",    108, 146, knobGreen, 40, 40, 39, 31, 31);
-    addKnob (GGParam::formOffset, "GLITCH FORM A & B OFFSET",   145, 192, knobGreen, 40, 40, 39, 31, 31);
-    addKnob (GGParam::speedA,     "GLITCH FORM A CYCLING SPEED", 70, 188, knobGreen, 40, 40, 39, 31, 31);
-    addKnob (GGParam::speedB,     "GLITCH FORM B CYCLING SPEED",108, 190, knobGreen, 40, 40, 39, 31, 31);
+    addKnob (GGParam::formA,      "GLITCH FORM SELECTION A",     62, 148, knobGreen, 40, 40, 39, 32, 32);
+    addKnob (GGParam::formB,      "GLITCH FORM SELECTION B",     96, 156, knobGrey,  34, 32, 37, 30, 28);
+    addKnob (GGParam::speedA,     "GLITCH FORM A CYCLING SPEED", 48, 180, knobGreen, 40, 40, 39, 32, 32);
+    addKnob (GGParam::speedB,     "GLITCH FORM B CYCLING SPEED", 80, 180, knobGrey,  34, 32, 37, 30, 28);
+    addKnob (GGParam::formOffset, "GLITCH FORM A & B OFFSET",    70, 207, knobGrey,  34, 32, 37, 30, 28);
 
     // ---- GLITCH LEVELS: the 2x3 grid ---------------------------------------
-    addKnob (GGParam::lLarge, "L LARGE GLITCH LEVEL", 308,  98, knobGrey, 34, 32, 37, 30, 28);
-    addKnob (GGParam::rLarge, "R LARGE GLITCH LEVEL", 343,  98, knobGrey, 34, 32, 37, 30, 28);
-    addKnob (GGParam::lMid,   "L MID GLITCH LEVEL",   308, 128, knobGrey, 34, 32, 37, 30, 28);
-    addKnob (GGParam::rMid,   "R MID GLITCH LEVEL",   343, 128, knobGrey, 34, 32, 37, 30, 28);
-    addKnob (GGParam::lMicro, "L MICRO GLITCH LEVEL", 308, 158, knobGrey, 34, 32, 37, 30, 28);
-    addKnob (GGParam::rMicro, "R MICRO GLITCH LEVEL", 343, 158, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::lLarge, "L LARGE GLITCH LEVEL", 314, 95, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::rLarge, "R LARGE GLITCH LEVEL", 343, 95, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::lMid,   "L MID GLITCH LEVEL",   314, 124, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::rMid,   "R MID GLITCH LEVEL",   343, 124, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::lMicro, "L MICRO GLITCH LEVEL", 314, 152, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::rMicro, "R MICRO GLITCH LEVEL", 344, 153, knobGrey, 34, 32, 37, 30, 28);
 
     // ---- GLITCH TRICKS: four knobs around the centre button ----------------
-    addKnob (GGParam::lDice,  "L DICE POINT",  45, 292, knobGreen, 40, 40, 39, 33, 33);
-    addKnob (GGParam::rDice,  "R DICE POINT",  85, 292, knobGreen, 40, 40, 39, 33, 33);
-    addKnob (GGParam::lSlice, "L SLICE POINT", 45, 345, knobGreen, 40, 40, 39, 33, 33);
-    addKnob (GGParam::rSlice, "R SLICE POINT", 85, 345, knobGreen, 40, 40, 39, 33, 33);
-    addButton (GGParam::clicks, "RANDOM STEREO CLICKS ON/OFF", 64, 318);
+    addKnob (GGParam::lDice,  "L DICE POINT",  36, 297, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::rDice,  "R DICE POINT",  64, 297, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::lSlice, "L SLICE POINT", 36, 339, knobGrey, 34, 32, 37, 30, 28);
+    addKnob (GGParam::rSlice, "R SLICE POINT", 65, 340, knobGrey, 34, 32, 37, 30, 28);
+    addButton (GGParam::clicks, "RANDOM STEREO CLICKS ON/OFF", 50, 318);
 
     // ---- VOLUME: the chrome fader with the mute LED below ------------------
     volumeFader = std::make_unique<FilmFader> (st, GGParam::volume, "OVERALL VOLUME",
@@ -246,37 +284,47 @@ GlitchGirlAudioProcessorEditor::Content::Content (GlitchGirlAudioProcessor& p)
     addAndMakeVisible (*volumeFader);
     addButton (GGParam::mute, "MUTE VOLUME", 400, 131);
 
-    // ---- bottom bar --------------------------------------------------------
-    for (int i = 0; i < proc.getNumPrograms(); ++i)
-        presetBox.addItem (proc.getProgramName (i), i + 1);
-    presetBox.setSelectedId (proc.getCurrentProgram() + 1, juce::dontSendNotification);
-    presetBox.onChange = [this]
+    // ---- bottom bar, built from the original hardware ---------------------
+    lcdDisplay = std::make_unique<FilmLcd> (lcdArt);
     {
-        const int idx = presetBox.getSelectedId() - 1;
-        if (idx >= 0) proc.setCurrentProgram (idx);
+        const int p = proc.getCurrentProgram();
+        lcdDisplay->setText (juce::String (p + 1).paddedLeft ('0', 2) + "  "
+                             + proc.getProgramName (p));
+    }
+    addAndMakeVisible (*lcdDisplay);
+
+    auto stepPreset = [this] (int delta)
+    {
+        const int n = proc.getNumPrograms();
+        if (n <= 0) return;
+        int idx = (proc.getCurrentProgram() + delta) % n;
+        if (idx < 0) idx += n;
+        proc.setCurrentProgram (idx);
     };
-    addAndMakeVisible (presetBox);
 
-    for (int i = 0; i < kNumDivisions; ++i)
-        divisionBox.addItem (kDivisions[i].name, i + 1);
-    addAndMakeVisible (divisionBox);
-    divAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (
-        st, GGParam::division, divisionBox);
+    prevPreset = std::make_unique<FilmStep> (arrowL, "PREVIOUS PRESET");
+    prevPreset->onClick = [stepPreset] { stepPreset (-1); };
+    addAndMakeVisible (*prevPreset);
 
-    syncButton.setColour (juce::ToggleButton::textColourId, GGCol::text);
-    syncButton.setColour (juce::ToggleButton::tickColourId, GGCol::accent2);
-    freezeButton.setColour (juce::ToggleButton::textColourId, GGCol::text);
-    freezeButton.setColour (juce::ToggleButton::tickColourId, GGCol::accent2);
-    presetBox.setColour (juce::ComboBox::backgroundColourId, GGCol::ink);
-    presetBox.setColour (juce::ComboBox::textColourId, GGCol::text);
-    divisionBox.setColour (juce::ComboBox::backgroundColourId, GGCol::ink);
-    divisionBox.setColour (juce::ComboBox::textColourId, GGCol::text);
-    addAndMakeVisible (syncButton);
-    syncAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-        st, GGParam::tempoSync, syncButton);
-    addAndMakeVisible (freezeButton);
-    freezeAtt = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
-        st, GGParam::freeze, freezeButton);
+    nextPreset = std::make_unique<FilmStep> (arrowR, "NEXT PRESET");
+    nextPreset->onClick = [stepPreset] { stepPreset (1); };
+    addAndMakeVisible (*nextPreset);
+
+    syncSwitch = std::make_unique<FilmButton> (st, GGParam::tempoSync, "TEMPO SYNC",
+                                               btnGreen, 2, 1);
+    syncSwitch->onHover = [this] (const juce::String& s) { setStatus (s); };
+    addAndMakeVisible (*syncSwitch);
+
+    // the rocker has three frames; frame 2 reads as "thrown"
+    freezeSwitch = std::make_unique<FilmButton> (st, GGParam::freeze, "FREEZE HOLD",
+                                                 rockerArt, 3, 2);
+    freezeSwitch->onHover = [this] (const juce::String& s) { setStatus (s); };
+    addAndMakeVisible (*freezeSwitch);
+
+    divisionKnob = std::make_unique<FilmKnob> (st, GGParam::division, "SYNC DIVISION",
+                                               knobGrey, 34, 32, 37);
+    divisionKnob->onHover = [this] (const juce::String& s) { setStatus (s); };
+    addAndMakeVisible (*divisionKnob);
 
     addAndMakeVisible (scope);
 
@@ -322,10 +370,12 @@ void GlitchGirlAudioProcessorEditor::Content::setArtOnly (bool shouldHide)
     for (auto& k : knobs)   k->setVisible (! artOnly);
     for (auto& b : buttons) b->setVisible (! artOnly);
     if (volumeFader) volumeFader->setVisible (! artOnly);
-    presetBox.setVisible (! artOnly);
-    divisionBox.setVisible (! artOnly);
-    syncButton.setVisible (! artOnly);
-    freezeButton.setVisible (! artOnly);
+    if (lcdDisplay)   lcdDisplay->setVisible (! artOnly);
+    if (prevPreset)   prevPreset->setVisible (! artOnly);
+    if (nextPreset)   nextPreset->setVisible (! artOnly);
+    if (syncSwitch)   syncSwitch->setVisible (! artOnly);
+    if (freezeSwitch) freezeSwitch->setVisible (! artOnly);
+    if (divisionKnob) divisionKnob->setVisible (! artOnly);
     scope.setVisible (! artOnly);
     artButton.setButtonText (artOnly ? "UI" : "ART");
     repaint();
@@ -345,10 +395,33 @@ void GlitchGirlAudioProcessorEditor::Content::advance (double seconds)
 
     hitGlow *= 0.86f;
 
+    // eyelid flutter - her eyes are closed in the art, so this is a brief
+    // squash of the lash line rather than a literal blink
+    if (blinkPhase >= 0.0)
+    {
+        blinkPhase += seconds;
+        if (blinkPhase > 0.20) blinkPhase = -1.0;
+    }
+    else
+    {
+        blinkTimer -= seconds;
+        if (blinkTimer <= 0.0)
+        {
+            blinkPhase = 0.0;
+            blinkTimer = 2.5 + flickerRng.nextFloat() * 4.5f;
+        }
+    }
+
+    sweepPhase += seconds * 0.17;
+    if (sweepPhase > 1.0) sweepPhase -= 1.0;
+
     // the host (or a preset change from anywhere) can move the program under us
-    const int want = proc.getCurrentProgram() + 1;
-    if (presetBox.getSelectedId() != want)
-        presetBox.setSelectedId (want, juce::dontSendNotification);
+    if (lcdDisplay)
+    {
+        const int p = proc.getCurrentProgram();
+        lcdDisplay->setText (juce::String (p + 1).paddedLeft ('0', 2) + "  "
+                             + proc.getProgramName (p));
+    }
 
     repaint();
 }
@@ -450,8 +523,61 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
         g.fillRect (full.withTrimmedLeft (3));
     }
 
+    // ---- eyelid flutter ----------------------------------------------------
+    if (blinkPhase >= 0.0 && baseArt.isValid())
+    {
+        const float k = (float) std::sin (blinkPhase / 0.20 * juce::MathConstants<double>::pi);
+        const float squash = 1.0f - 0.45f * k;
+
+        const juce::Rectangle<int> eyes ((int) (150 * sx), (int) (92 * sy),
+                                         (int) (106 * sx), (int) (15 * sy));
+        juce::Graphics::ScopedSaveState ss (g);
+        g.reduceClipRegion (eyes);
+        const float h = eyes.getHeight() * squash;
+        g.drawImage (baseArt,
+                     juce::Rectangle<float> (0.0f,
+                                             (float) eyes.getY() + (eyes.getHeight() - h) * 0.5f,
+                                             (float) full.getWidth(),
+                                             (float) full.getHeight()),
+                     juce::RectanglePlacement::stretchToFit);
+    }
+
     // ---- energy pulses through the tubes -----------------------------------
     drawTubes (g, sx, sy);
+
+    // ---- machinery lamps, lit by glitch activity ---------------------------
+    if (ledGreen.isValid())
+    {
+        const int lw = ledGreen.getWidth(), lh = ledGreen.getHeight() / 2;
+        const int frame = (hitGlow > 0.25f) ? 1 : 0;
+        const float d = 8.0f * juce::jmin (sx, sy);
+        for (const auto& t : tubes())
+        {
+            if (t.pts.empty()) continue;
+            for (auto p : { t.pts.front(), t.pts.back() })
+            {
+                const float cxp = p.x * sx, cyp = p.y * sy;
+                g.setOpacity (frame ? 1.0f : 0.55f);
+                g.drawImage (ledGreen,
+                             (int) (cxp - d * 0.5f), (int) (cyp - d * 0.5f),
+                             (int) d, (int) d,
+                             0, frame * lh, lw, lh, false);
+            }
+        }
+        g.setOpacity (1.0f);
+    }
+
+    // ---- CRT sweep ---------------------------------------------------------
+    {
+        const float band = 26.0f * sy;
+        const float y = (float) ((sweepPhase * (full.getHeight() + band)) - band);
+        juce::ColourGradient sweep (
+            juce::Colours::white.withAlpha (0.0f),  0.0f, y,
+            juce::Colours::white.withAlpha (0.0f),  0.0f, y + band, false);
+        sweep.addColour (0.5, juce::Colours::white.withAlpha (0.085f));
+        g.setGradientFill (sweep);
+        g.fillRect (juce::Rectangle<float> (0.0f, y, (float) full.getWidth(), band));
+    }
 
     // ---- backing plate for the bottom bar ---------------------------------
     if (! artOnly)
@@ -518,16 +644,16 @@ void GlitchGirlAudioProcessorEditor::Content::mouseDoubleClick (const juce::Mous
 
 void GlitchGirlAudioProcessorEditor::Content::resized()
 {
-    auto row = juce::Rectangle<int> (16, 449, getWidth() - 32, 18);
-    presetBox  .setBounds (row.removeFromLeft (140));
-    row.removeFromLeft (4);
-    syncButton .setBounds (row.removeFromLeft (58).reduced (0, 1));
-    row.removeFromLeft (2);
-    divisionBox.setBounds (row.removeFromLeft (58));
-    row.removeFromLeft (4);
-    freezeButton.setBounds (row.reduced (0, 1));
+    // 2005-style transport strip: arrows step the LCD, green square is sync,
+    // rocker is freeze, small knob picks the note division.
+    if (prevPreset)   prevPreset->setBounds   (20, 446, 22, 22);
+    if (lcdDisplay)   lcdDisplay->setBounds   (46, 444, 238, 26);
+    if (nextPreset)   nextPreset->setBounds   (288, 446, 22, 22);
+    if (syncSwitch)   syncSwitch->setBounds   (320, 447, 20, 20);
+    if (divisionKnob) divisionKnob->setBounds (350, 443, 30, 28);
+    if (freezeSwitch) freezeSwitch->setBounds (392, 447, 18, 20);
 
-    scope.setBounds (16, 472, getWidth() - 32, 25);
+    scope.setBounds (16, 476, getWidth() - 32, 22);
     artButton.setBounds (getWidth() - 44, 7, 32, 15);
 }
 

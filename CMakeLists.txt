@@ -57,7 +57,12 @@ juce_add_binary_data(GlitchGirlArt SOURCES
     Resources/knob_grey.png      # 34x32, 37 frames - glitch level knobs
     Resources/led_red.png        # 30x21 x2 - red LED buttons
     Resources/led_green.png      # 20x20 x2 - green indicator
-    Resources/fader.png)         # chrome rail + thumb
+    Resources/fader.png          # chrome rail + thumb
+    Resources/lcd.png            # black LCD plate - preset readout
+    Resources/arrow_l.png        # 22x22 x2 - preset step back
+    Resources/arrow_r.png        # 22x22 x2 - preset step forward
+    Resources/btn_green.png      # 20x20 x2 - green square toggle (SYNC)
+    Resources/rocker.png)        # 18x20 x3 - rocker switch (FREEZE)
 
 target_link_libraries(GlitchGirlNEO PRIVATE GlitchGirlArt)
 

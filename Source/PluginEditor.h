@@ -53,7 +53,8 @@ public:
     FilmButton (juce::AudioProcessorValueTreeState& state,
                 const juce::String& paramID,
                 const juce::String& displayName,
-                const juce::Image& strip);
+                const juce::Image& strip,
+                int frameCount = 2, int onFrame = 1);
 
     void paintButton (juce::Graphics&, bool, bool) override;
     void mouseEnter (const juce::MouseEvent&) override;
@@ -64,7 +65,7 @@ public:
 private:
     juce::String name;
     juce::Image  film;
-    int fw = 0, fh = 0;
+    int fw = 0, fh = 0, frames = 2, onIdx = 1;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FilmButton)
@@ -93,6 +94,34 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FilmFader)
+};
+
+//==============================================================================
+// Momentary button drawn from a 2-frame strip (the blue arrows).
+//==============================================================================
+class FilmStep : public juce::Button
+{
+public:
+    FilmStep (const juce::Image& strip, const juce::String& tip);
+    void paintButton (juce::Graphics&, bool, bool) override;
+private:
+    juce::Image film;
+    int fw = 0, fh = 0;
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FilmStep)
+};
+
+//==============================================================================
+// The black LCD plate, stretched, with text drawn over it.
+//==============================================================================
+class FilmLcd : public juce::Component
+{
+public:
+    FilmLcd (const juce::Image& plate) : lcd (plate) {}
+    void paint (juce::Graphics&) override;
+    void setText (const juce::String& t) { label = t; repaint(); }
+private:
+    juce::Image lcd;
+    juce::String label;
 };
 
 //==============================================================================
@@ -171,12 +200,17 @@ private:
         std::vector<std::unique_ptr<FilmButton>> buttons;
         std::unique_ptr<FilmFader> volumeFader;
 
-        juce::ComboBox presetBox, divisionBox;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> divAtt;
-        juce::ToggleButton syncButton { "SYNC" };
-        juce::ToggleButton freezeButton { "FREEZE" };
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAtt, freezeAtt;
+        std::unique_ptr<FilmLcd>    lcdDisplay;
+        std::unique_ptr<FilmStep>   prevPreset, nextPreset;
+        std::unique_ptr<FilmButton> syncSwitch, freezeSwitch;
+        std::unique_ptr<FilmKnob>   divisionKnob;
         juce::TextButton artButton;
+
+        juce::Image lcdArt, arrowL, arrowR, btnGreen, rockerArt;
+
+        double blinkTimer = 2.0;     // seconds until the next eyelid flutter
+        double blinkPhase = -1.0;    // >=0 while fluttering
+        double sweepPhase = 0.0;     // CRT sweep position
 
         GGScope scope;
 
