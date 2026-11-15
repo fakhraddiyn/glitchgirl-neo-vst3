@@ -47,10 +47,17 @@ target_compile_definitions(GlitchGirlNEO PUBLIC
 # Drop a PNG at Resources/panel.png (432x532 recommended) and it is compiled in
 # as the plugin background. With no file present the plugin draws its own panel.
 # ---------------------------------------------------------------------------
+# Original 2005 artwork and widget filmstrips, recovered from the .dat
 juce_add_binary_data(GlitchGirlArt SOURCES
-    Resources/panel.png          # default skin: base art + bodysuit overlay
-    Resources/panel_egg.png      # easter-egg skin: base art alone
-    Resources/mouth.png)         # audio-reactive mouth overlay
+    Resources/base.png           # panel artwork (bare)
+    Resources/suit.png           # bodysuit overlay - breathes, hidden by easter egg
+    Resources/mouth.png          # audio-reactive mouth
+    Resources/knob_big.png       # 46x50, 36 frames - the 0..100 bypass knob
+    Resources/knob_green.png     # 40x40, 39 frames - green-pointer knobs
+    Resources/knob_grey.png      # 34x32, 37 frames - glitch level knobs
+    Resources/led_red.png        # 30x21 x2 - red LED buttons
+    Resources/led_green.png      # 20x20 x2 - green indicator
+    Resources/fader.png)         # chrome rail + thumb
 
 target_link_libraries(GlitchGirlNEO PRIVATE GlitchGirlArt)
 
@@ -128,6 +135,17 @@ if(GG_BUILD_VALIDATOR)
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_REPORT_APP_USAGE=0
         JUCE_STANDALONE_APPLICATION=1)
+
+    # Demo film renderer
+    juce_add_console_app(GGFilm PRODUCT_NAME "GGFilm")
+    target_sources(GGFilm PRIVATE Tools/Film.cpp Source/PluginProcessor.cpp Source/PluginEditor.cpp)
+    juce_generate_juce_header(GGFilm)
+    target_compile_definitions(GGFilm PUBLIC
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_REPORT_APP_USAGE=0 JUCE_STANDALONE_APPLICATION=1)
+    target_link_libraries(GGFilm PRIVATE
+        juce::juce_audio_utils juce::juce_dsp GlitchGirlArt
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 
     target_link_libraries(GGShot PRIVATE
         juce::juce_audio_utils
