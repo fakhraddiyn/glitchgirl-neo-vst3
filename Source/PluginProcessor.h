@@ -42,6 +42,7 @@ namespace GGParam
     static constexpr const char* tempoSync  = "tempo_sync";
     static constexpr const char* division   = "sync_division";
     static constexpr const char* freeze     = "freeze_hold";
+    static constexpr const char* bufferMode = "buffer_mode";
 }
 
 //==============================================================================
@@ -66,6 +67,13 @@ static const SyncDivision kDivisions[] =
     { "1/32",  0.125      }
 };
 static constexpr int kNumDivisions = (int) (sizeof (kDivisions) / sizeof (kDivisions[0]));
+
+//==============================================================================
+// How slices and the freeze loop are read back out of the capture buffer.
+// TapeStop is different: a slice trigger spins the "tape" down to a halt and
+// ends in a crushed thump instead of looping.
+//==============================================================================
+enum BufferMode { bmForward = 0, bmReverse, bmPingPong, bmTapeStop, bmNumModes };
 
 //==============================================================================
 // Glitch form oscillator - stands in for the EVM LFO that drove the original's
@@ -183,6 +191,7 @@ public:
         sliceActive = false; sliceRemain = slicePos = sliceLen = sliceStart = 0;
         holdCounter = 0; holdValue = 0.0f;
         clickRemain = 0; clickAmp = 0.0f;
+        resetTape();
         rng.setSeedRandomly();
     }
 
@@ -192,6 +201,7 @@ public:
         std::fill (history.begin(), history.end(), 0.0f);
         historyWrite = 0; gateRemain = 0; sliceActive = false;
         clickRemain = 0; gateGain = 1.0f; frozen = false;
+        resetTape();
     }
 
     // Returns true if an audible glitch event fired (used to flash the GUI).
@@ -227,8 +237,15 @@ public:
         gateRemain = juce::jmax (16, (int) (tickSamples * (0.15f + rng.nextFloat() * 0.85f)));
     }
 
+    void setBufferMode (int mode) noexcept
+    {
+        bufferMode = juce::jlimit (0, (int) bmNumModes - 1, mode);
+    }
+
     void triggerSlice() noexcept
     {
+        if (bufferMode == bmTapeStop) { startTapeStop(); return; }
+
         sliceLen    = (int) (sampleRate * (0.012f + rng.nextFloat() * 0.13f));
         sliceLen    = juce::jlimit (32, historySize / 2, sliceLen);
         sliceStart  = historyWrite - sliceLen;
@@ -243,6 +260,7 @@ public:
     {
         if (shouldFreeze && ! frozen)
         {
+            resetTape();
             freezeLen = juce::jlimit (64, (int) freezeBuf.size(),
                                       (int) (sampleRate * 0.09));
             int start = historyWrite - freezeLen;
@@ -269,8 +287,17 @@ public:
         // ---- freeze short-circuits the whole chain --------------------------
         if (frozen && freezeLen > 0)
         {
-            float f = freezeBuf[(size_t) freezePos];
-            freezePos = (freezePos + 1) % freezeLen;
+            const int span = (bufferMode == bmPingPong ? freezeLen * 2 : freezeLen);
+            freezePos %= span;
+
+            int fi = freezePos;
+            if (bufferMode == bmReverse)
+                fi = freezeLen - 1 - freezePos;
+            else if (bufferMode == bmPingPong)
+                fi = (freezePos < freezeLen ? freezePos : span - 1 - freezePos);
+
+            const float f = freezeBuf[(size_t) fi];
+            freezePos = (freezePos + 1) % span;
             return flush (f);
         }
 
@@ -289,11 +316,52 @@ public:
 
         if (sliceActive)
         {
-            int idx = sliceStart + (slicePos % juce::jmax (1, sliceLen));
-            idx %= historySize;
+            const int len = juce::jmax (1, sliceLen);
+            int off = slicePos % len;
+
+            if (bufferMode == bmReverse)
+                off = len - 1 - off;
+            else if (bufferMode == bmPingPong)
+            {
+                const int q = slicePos % (len * 2);
+                off = (q < len ? q : len * 2 - 1 - q);
+            }
+
+            const int idx = (sliceStart + off) % historySize;
             x = history[(size_t) idx];
             ++slicePos;
             if (--sliceRemain <= 0) sliceActive = false;
+        }
+
+        // ---- tape stop: the read head starts on the live signal and slows to
+        // a halt, dimming as the "motor" dies, then the crash lands -----------
+        if (tapeActive)
+        {
+            const double t    = (double) tapeElapsed / (double) tapeTotal;
+            const double rate = std::pow (1.0 - t, 1.5);
+
+            int i0 = (int) tapeRead;
+            const float fr = (float) (tapeRead - (double) i0);
+            i0 = ((i0 % historySize) + historySize) % historySize;
+            const int i1 = (i0 + 1) % historySize;
+            const float s = history[(size_t) i0] + fr * (history[(size_t) i1] - history[(size_t) i0]);
+
+            tapePeak = juce::jmax (tapePeak, std::abs (s));
+            x = s * (float) std::sqrt (rate);
+
+            tapeRead += rate;
+            if (tapeRead >= (double) historySize) tapeRead -= (double) historySize;
+            if (++tapeElapsed >= tapeTotal) { tapeActive = false; startCrash(); }
+        }
+        else if (crashRemain > 0)
+        {
+            x = 0.0f;   // dead air under the thump
+        }
+
+        if (resumeRamp > 0)
+        {
+            x *= 1.0f - (float) resumeRamp / (float) resumeTotal;
+            --resumeRamp;
         }
 
         if (crushAmount > 0.001f)
@@ -311,6 +379,28 @@ public:
         gateGain += (gateTarget - gateGain) * 0.25f;
         x *= gateGain;
 
+        if (crashRemain > 0)
+        {
+            const double t = (double) (crashLen - crashRemain) / sampleRate;
+            const double f = 42.0 + 110.0 * std::exp (-34.0 * t);
+            crashPhase += f / sampleRate;
+            if (crashPhase >= 1.0) crashPhase -= 1.0;
+
+            const float env = (float) juce::jmin (1.0, t / 0.0008) * (float) std::exp (-15.0 * t);
+            float th = (float) std::sin (crashPhase * juce::MathConstants<double>::twoPi) * env;
+            th += (rng.nextFloat() * 2.0f - 1.0f) * 0.7f * (float) std::exp (-420.0 * t);
+
+            // crushed: sample-and-hold every 3rd sample, 5 bit
+            if (--crashHold <= 0) { crashHeld = th; crashHold = 3; }
+            x += std::round (crashHeld * 32.0f) / 32.0f * crashAmp * 0.6f;
+
+            if (--crashRemain <= 0)
+            {
+                resumeTotal = juce::jmax (1, (int) (sampleRate * 0.006));
+                resumeRamp  = resumeTotal;
+            }
+        }
+
         if (clickRemain > 0)
         {
             const float env = (float) clickRemain / (float) (sampleRate * 0.004);
@@ -322,6 +412,35 @@ public:
     }
 
 private:
+    void resetTape() noexcept
+    {
+        tapeActive = false; tapeRead = 0.0; tapeTotal = 1; tapeElapsed = 0; tapePeak = 0.0f;
+        crashLen = 0; crashRemain = 0; crashHold = 0; crashAmp = 0.0f; crashHeld = 0.0f;
+        crashPhase = 0.0; resumeRamp = 0; resumeTotal = 1;
+    }
+
+    void startTapeStop() noexcept
+    {
+        if (tapeActive || crashRemain > 0)
+            return;
+
+        tapeTotal   = juce::jmax (256, (int) (sampleRate * (0.18 + 0.45 * (double) rng.nextFloat())));
+        tapeElapsed = 0;
+        tapeRead    = (double) ((historyWrite - 1 + historySize) % historySize);
+        tapePeak    = 0.0f;
+        tapeActive  = true;
+    }
+
+    void startCrash() noexcept
+    {
+        crashLen    = (int) (sampleRate * 0.17);
+        crashRemain = crashLen;
+        crashAmp    = juce::jlimit (0.3f, 0.9f, 0.3f + tapePeak * 0.8f);
+        crashPhase  = 0.0;
+        crashHold   = 0;
+        crashHeld   = 0.0f;
+    }
+
     static inline float softClip (float v) noexcept
     {
         return std::tanh (juce::jlimit (-8.0f, 8.0f, v));
@@ -356,6 +475,16 @@ private:
 
     int   clickRemain = 0;
     float clickAmp = 0.0f;
+
+    int    bufferMode = bmForward;
+    bool   tapeActive = false;
+    double tapeRead = 0.0;
+    int    tapeTotal = 1, tapeElapsed = 0;
+    float  tapePeak = 0.0f;
+    int    crashLen = 0, crashRemain = 0, crashHold = 0;
+    float  crashAmp = 0.0f, crashHeld = 0.0f;
+    double crashPhase = 0.0;
+    int    resumeRamp = 0, resumeTotal = 1;
 
     juce::Random rng;
 };

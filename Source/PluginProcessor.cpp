@@ -17,6 +17,11 @@ namespace
         return a;
     }
 
+    juce::StringArray bufferModeNames()
+    {
+        return { "FORWARD", "REVERSE", "PING-PONG", "TAPE-STOP" };
+    }
+
     juce::AudioParameterFloatAttributes pct()
     {
         return juce::AudioParameterFloatAttributes()
@@ -102,6 +107,8 @@ GlitchGirlAudioProcessor::createParameterLayout()
         juce::ParameterID { division, 1 }, "SYNC DIVISION", divisionNames(), 6));  // 1/16
     layout.add (std::make_unique<BoolParam> (
         juce::ParameterID { freeze, 1 }, "FREEZE HOLD", false));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { bufferMode, 2 }, "BUFFER PLAYBACK MODE", bufferModeNames(), 0));
 
     return layout;
 }
@@ -240,7 +247,7 @@ void GlitchGirlAudioProcessor::setCurrentProgram (int index)
         formA, formB, speedA, speedB, formOffset, wetDry, bypass,
         lLarge, rLarge, lMid, rMid, lMicro, rMicro,
         lDice, rDice, lSlice, rSlice, clicks,
-        volume, mute, tempoSync, division, freeze
+        volume, mute, tempoSync, division, freeze, bufferMode
     };
 
     for (auto* id : allIDs)
@@ -328,6 +335,10 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     formOscA.setRateHz (spA);
     formOscB.setRateHz (spB);
+
+    const int bMode = juce::jlimit (0, (int) bmNumModes - 1, (int) param (GGParam::bufferMode));
+    chanL.setBufferMode (bMode);
+    chanR.setBufferMode (bMode);
 
     // ---- MIDI triggering ---------------------------------------------------
     // C = dice hit, D = slice hit, E = freeze while held (any octave).
