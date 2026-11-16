@@ -43,6 +43,9 @@ namespace GGParam
     static constexpr const char* division   = "sync_division";
     static constexpr const char* freeze     = "freeze_hold";
     static constexpr const char* bufferMode = "buffer_mode";
+    static constexpr const char* trigSource = "trigger_source";
+    static constexpr const char* trigThresh = "trigger_threshold";
+    static constexpr const char* sliceSoft  = "slice_edge_softness";
 }
 
 //==============================================================================
@@ -74,6 +77,12 @@ static constexpr int kNumDivisions = (int) (sizeof (kDivisions) / sizeof (kDivis
 // ends in a crushed thump instead of looping.
 //==============================================================================
 enum BufferMode { bmForward = 0, bmReverse, bmPingPong, bmTapeStop, bmNumModes };
+
+//==============================================================================
+// What fires the glitch events: the tempo/free-running clock, hits in the
+// incoming audio, or both.
+//==============================================================================
+enum TriggerSource { tsClock = 0, tsTransient, tsBoth, tsNumSources };
 
 //==============================================================================
 // Glitch form oscillator - stands in for the EVM LFO that drove the original's
@@ -131,6 +140,52 @@ private:
     double sampleRate = 44100.0, phase = 0.0, increment = 0.0;
     float  lastShifted = 0.0f, held = 0.0f, smoothed = 0.0f;
     juce::Random rng;
+};
+
+//==============================================================================
+// Finds hits in the incoming audio. A fast envelope is compared with a slow one,
+// so it reacts to a rise in level (a drum hit) rather than to loudness itself,
+// and keeps working on dense, already-loud material. It re-arms once the hit has
+// died back, and a short hold-off stops one hit from firing twice.
+//==============================================================================
+class TransientDetector
+{
+public:
+    void prepare (double sr)
+    {
+        auto coeff = [sr] (double seconds) { return (float) (1.0 - std::exp (-1.0 / (seconds * sr))); };
+        fastAttack  = coeff (0.0003);  fastRelease = coeff (0.025);
+        slowAttack  = coeff (0.020);   slowRelease = coeff (0.150);
+        holdoffLen  = juce::jmax (1, (int) (0.07 * sr));
+        reset();
+    }
+
+    void reset() noexcept { fast = slow = 0.0f; holdoff = 0; armed = true; }
+
+    // level: the absolute input level. ratio: how far the fast envelope must
+    // jump over the slow one to count as a hit (bigger = only the big hits).
+    bool process (float level, float ratio) noexcept
+    {
+        fast += (level - fast) * (level > fast ? fastAttack : fastRelease);
+        slow += (level - slow) * (level > slow ? slowAttack : slowRelease);
+
+        if (holdoff > 0) --holdoff;
+        if (! armed && fast < slow * (1.0f + (ratio - 1.0f) * 0.5f)) armed = true;
+
+        if (armed && holdoff == 0 && fast > 0.02f && fast > slow * ratio)
+        {
+            holdoff = holdoffLen;
+            armed = false;
+            return true;
+        }
+        return false;
+    }
+
+private:
+    float fastAttack = 0.1f, fastRelease = 0.001f, slowAttack = 0.001f, slowRelease = 0.0001f;
+    float fast = 0.0f, slow = 0.0f;
+    int   holdoffLen = 1, holdoff = 0;
+    bool  armed = true;
 };
 
 //==============================================================================
@@ -237,6 +292,13 @@ public:
         gateRemain = juce::jmax (16, (int) (tickSamples * (0.15f + rng.nextFloat() * 0.85f)));
     }
 
+    // 0 = hard edges exactly as the original slicer had them (clicks and all),
+    // 1 = full ~2.5 ms crossfades at the slice start, loop wraps and end.
+    void setSliceSoftness (float amount) noexcept
+    {
+        sliceSoftness = juce::jlimit (0.0f, 1.0f, amount);
+    }
+
     void setBufferMode (int mode) noexcept
     {
         bufferMode = juce::jlimit (0, (int) bmNumModes - 1, mode);
@@ -251,7 +313,14 @@ public:
         sliceStart  = historyWrite - sliceLen;
         while (sliceStart < 0) sliceStart += historySize;
         sliceRemain = sliceLen * (2 + rng.nextInt (5));
+        sliceFade   = juce::jmin ((int) (sampleRate * 0.0025 * (double) sliceSoftness + 0.5), sliceLen / 4);
         slicePos    = 0;
+
+        // A new slice landing on one that is still playing fades from where the old
+        // one was, instead of jumping.
+        carryActive = sliceActive;
+        carryValue  = lastSliceOut;
+
         sliceActive = true;
     }
 
@@ -317,18 +386,52 @@ public:
         if (sliceActive)
         {
             const int len = juce::jmax (1, sliceLen);
-            int off = slicePos % len;
+            const int pos = slicePos % len;
+            int off = pos;
 
             if (bufferMode == bmReverse)
-                off = len - 1 - off;
+                off = len - 1 - pos;
             else if (bufferMode == bmPingPong)
             {
                 const int q = slicePos % (len * 2);
                 off = (q < len ? q : len * 2 - 1 - q);
             }
 
-            const int idx = (sliceStart + off) % historySize;
-            x = history[(size_t) idx];
+            auto at = [this] (int i) noexcept
+            {
+                return history[(size_t) (((i % historySize) + historySize) % historySize)];
+            };
+
+            float s = at (sliceStart + off);
+
+            // Loop seam: over the last few samples of each pass, blend toward the audio
+            // that would come next in the same direction, so the wrap lands without a
+            // click. Forward blends toward what sits just before the slice; reverse
+            // (reading downward) toward what was recorded just after it. Ping-pong turns
+            // around smoothly on its own and needs nothing.
+            if (bufferMode == bmReverse)
+            {
+                if (off < sliceFade)
+                    s += (at (sliceStart + len + off) - s) * ((float) (sliceFade - off) / (float) sliceFade);
+            }
+            else if (bufferMode != bmPingPong)
+            {
+                if (pos >= len - sliceFade)
+                    s += (at (sliceStart - (len - pos)) - s)
+                         * ((float) (pos - (len - sliceFade) + 1) / (float) sliceFade);
+            }
+
+            // Slice edges: fade in from the live signal, fade back out at the end.
+            float w = 1.0f;
+            if (slicePos < sliceFade)
+                w = (float) (slicePos + 1) / (float) (sliceFade + 1);
+            if (sliceRemain <= sliceFade)
+                w = juce::jmin (w, (float) sliceRemain / (float) (sliceFade + 1));
+
+            if (slicePos >= sliceFade) carryActive = false;
+            const float base = (carryActive ? carryValue : x);
+            x = base + (s - base) * w;
+            lastSliceOut = x;
             ++slicePos;
             if (--sliceRemain <= 0) sliceActive = false;
         }
@@ -468,7 +571,10 @@ private:
     float gateGain = 1.0f;
 
     bool  sliceActive = false;
-    int   sliceLen = 0, slicePos = 0, sliceRemain = 0, sliceStart = 0;
+    int   sliceLen = 0, slicePos = 0, sliceRemain = 0, sliceStart = 0, sliceFade = 0;
+    float sliceSoftness = 1.0f;
+    bool  carryActive = false;
+    float carryValue = 0.0f, lastSliceOut = 0.0f;
 
     int   holdCounter = 0;
     float holdValue = 0.0f;
@@ -554,6 +660,7 @@ private:
     void buildPresets();
 
     GlitchForm    formOscA, formOscB;
+    TransientDetector detector;
     GlitchChannel chanL, chanR;
 
     double sampleRate = 44100.0;

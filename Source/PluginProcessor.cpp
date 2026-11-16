@@ -17,6 +17,11 @@ namespace
         return a;
     }
 
+    juce::StringArray triggerSourceNames()
+    {
+        return { "CLOCK", "TRANSIENT", "BOTH" };
+    }
+
     juce::StringArray bufferModeNames()
     {
         return { "FORWARD", "REVERSE", "PING-PONG", "TAPE-STOP" };
@@ -109,6 +114,12 @@ GlitchGirlAudioProcessor::createParameterLayout()
         juce::ParameterID { freeze, 1 }, "FREEZE HOLD", false));
     layout.add (std::make_unique<ChoiceParam> (
         juce::ParameterID { bufferMode, 2 }, "BUFFER PLAYBACK MODE", bufferModeNames(), 0));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { trigSource, 2 }, "TRIGGER SOURCE", triggerSourceNames(), 0));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { trigThresh, 2 }, "TRIGGER THRESHOLD", unit, 0.5f, pct()));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { sliceSoft, 2 }, "SLICE EDGE SOFTNESS", unit, 1.0f, pct()));
 
     return layout;
 }
@@ -247,7 +258,7 @@ void GlitchGirlAudioProcessor::setCurrentProgram (int index)
         formA, formB, speedA, speedB, formOffset, wetDry, bypass,
         lLarge, rLarge, lMid, rMid, lMicro, rMicro,
         lDice, rDice, lSlice, rSlice, clicks,
-        volume, mute, tempoSync, division, freeze, bufferMode
+        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft
     };
 
     for (auto* id : allIDs)
@@ -268,6 +279,7 @@ void GlitchGirlAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     formOscB.prepare (sr);
     chanL.prepare (sr);
     chanR.prepare (sr);
+    detector.prepare (sr);
 
     clockCounter = 0;
     clockPeriod  = juce::jmax (16, (int) (sr / 12.0));
@@ -336,9 +348,14 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     formOscA.setRateHz (spA);
     formOscB.setRateHz (spB);
 
+    const int   trigSrc = juce::jlimit (0, (int) tsNumSources - 1, (int) param (GGParam::trigSource));
+    const float hitRatio = 1.15f + param (GGParam::trigThresh) * 2.5f;
+
     const int bMode = juce::jlimit (0, (int) bmNumModes - 1, (int) param (GGParam::bufferMode));
     chanL.setBufferMode (bMode);
     chanR.setBufferMode (bMode);
+    chanL.setSliceSoftness (param (GGParam::sliceSoft));
+    chanR.setSliceSoftness (param (GGParam::sliceSoft));
 
     // ---- MIDI triggering ---------------------------------------------------
     // C = dice hit, D = slice hit, E = freeze while held (any octave).
@@ -434,7 +451,16 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         if (--clockCounter <= 0)
         {
             clockCounter = clockPeriod;
-            tick = true;
+            tick = (trigSrc != tsTransient);
+        }
+
+        // Hits in the incoming audio can fire the same events as the clock.
+        if (trigSrc != tsClock)
+        {
+            const float lv = std::abs (left[n]);
+            const float rv = (right != nullptr ? std::abs (right[n]) : lv);
+            if (detector.process (juce::jmax (lv, rv), hitRatio))
+                tick = true;
         }
 
         if (tick)
