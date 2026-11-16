@@ -119,7 +119,16 @@ GlitchGirlAudioProcessor::createParameterLayout()
     layout.add (std::make_unique<FloatParam> (
         juce::ParameterID { trigThresh, 2 }, "TRIGGER THRESHOLD", unit, 0.5f, pct()));
     layout.add (std::make_unique<FloatParam> (
-        juce::ParameterID { sliceSoft, 2 }, "SLICE EDGE SOFTNESS", unit, 1.0f, pct()));
+        juce::ParameterID { sliceSoft, 2 }, "SLICE EDGE SOFTNESS", unit, 0.0f, pct()));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { stereoOff, 2 }, "STEREO BUFFER OFFSET",
+        juce::NormalisableRange<float> { -1.0f, 1.0f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+        {
+            const int ms = juce::roundToInt (std::abs (v) * 150.0f);
+            if (ms == 0) return juce::String ("OFF");
+            return juce::String (v > 0.0f ? "R " : "L ") + juce::String (ms) + " ms back";
+        })));
 
     return layout;
 }
@@ -258,7 +267,7 @@ void GlitchGirlAudioProcessor::setCurrentProgram (int index)
         formA, formB, speedA, speedB, formOffset, wetDry, bypass,
         lLarge, rLarge, lMid, rMid, lMicro, rMicro,
         lDice, rDice, lSlice, rSlice, clicks,
-        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft
+        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff
     };
 
     for (auto* id : allIDs)
@@ -356,6 +365,13 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     chanR.setBufferMode (bMode);
     chanL.setSliceSoftness (param (GGParam::sliceSoft));
     chanR.setSliceSoftness (param (GGParam::sliceSoft));
+
+    // Stereo buffer offset: the chosen side takes its slices and freeze loop from
+    // that much further back in time (up to 150 ms), the other side stays put.
+    const float stereoOffset = param (GGParam::stereoOff);
+    const int   maxOffset    = (int) (sampleRate * 0.150);
+    chanL.setBufferOffset ((int) (juce::jmax (0.0f, -stereoOffset) * (float) maxOffset));
+    chanR.setBufferOffset ((int) (juce::jmax (0.0f,  stereoOffset) * (float) maxOffset));
 
     // ---- MIDI triggering ---------------------------------------------------
     // C = dice hit, D = slice hit, E = freeze while held (any octave).

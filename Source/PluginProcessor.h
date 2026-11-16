@@ -46,6 +46,7 @@ namespace GGParam
     static constexpr const char* trigSource = "trigger_source";
     static constexpr const char* trigThresh = "trigger_threshold";
     static constexpr const char* sliceSoft  = "slice_edge_softness";
+    static constexpr const char* stereoOff  = "stereo_buffer_offset";
 }
 
 //==============================================================================
@@ -299,6 +300,13 @@ public:
         sliceSoftness = juce::jlimit (0.0f, 1.0f, amount);
     }
 
+    // How far back (in samples) this channel's slices and freeze loop are taken
+    // from the capture buffer. Different values on left and right widen the image.
+    void setBufferOffset (int samples) noexcept
+    {
+        bufferOffset = juce::jlimit (0, (int) (sampleRate * 0.3), samples);
+    }
+
     void setBufferMode (int mode) noexcept
     {
         bufferMode = juce::jlimit (0, (int) bmNumModes - 1, mode);
@@ -310,7 +318,7 @@ public:
 
         sliceLen    = (int) (sampleRate * (0.012f + rng.nextFloat() * 0.13f));
         sliceLen    = juce::jlimit (32, historySize / 2, sliceLen);
-        sliceStart  = historyWrite - sliceLen;
+        sliceStart  = historyWrite - sliceLen - bufferOffset;
         while (sliceStart < 0) sliceStart += historySize;
         sliceRemain = sliceLen * (2 + rng.nextInt (5));
         sliceFade   = juce::jmin ((int) (sampleRate * 0.0025 * (double) sliceSoftness + 0.5), sliceLen / 4);
@@ -332,7 +340,7 @@ public:
             resetTape();
             freezeLen = juce::jlimit (64, (int) freezeBuf.size(),
                                       (int) (sampleRate * 0.09));
-            int start = historyWrite - freezeLen;
+            int start = historyWrite - freezeLen - bufferOffset;
             while (start < 0) start += historySize;
             for (int i = 0; i < freezeLen; ++i)
                 freezeBuf[(size_t) i] = history[(size_t) ((start + i) % historySize)];
@@ -572,7 +580,8 @@ private:
 
     bool  sliceActive = false;
     int   sliceLen = 0, slicePos = 0, sliceRemain = 0, sliceStart = 0, sliceFade = 0;
-    float sliceSoftness = 1.0f;
+    float sliceSoftness = 0.0f;
+    int   bufferOffset = 0;
     bool  carryActive = false;
     float carryValue = 0.0f, lastSliceOut = 0.0f;
 
