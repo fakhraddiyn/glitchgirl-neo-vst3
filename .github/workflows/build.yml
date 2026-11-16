@@ -1,4 +1,4 @@
-name: Build GlitchGirl NEO
+name: Build GlitchGirl Neo X
 
 on:
   push:
@@ -62,7 +62,7 @@ jobs:
         shell: bash
         run: |
           ./build/GGValidate_artefacts/$BUILD_TYPE/GGValidate \
-            "build/GlitchGirlNEO_artefacts/$BUILD_TYPE/VST3/GlitchGirl NEO.vst3"
+            "build/GlitchGirlNEO_artefacts/$BUILD_TYPE/VST3/GlitchGirl Neo X.vst3"
 
       - name: Collect artefacts
         shell: bash

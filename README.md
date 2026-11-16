@@ -1,4 +1,4 @@
-# GlitchGirl NEO — VST3
+# GlitchGirl NEO — VST3 (now with Neo X)
 
 A 64-bit VST3 / AU rebuild of **GlitchGirl NEO**, originally released by Darkware
 for the KVR Christmas giveaway in 2005 as a 32-bit SynthEdit VST2 plugin.
@@ -86,6 +86,38 @@ Everything above is a reconstruction of the 2005 behaviour. These are additions:
   presets. Slot 0 (`GLITCHGIRL DEFAULT`) deliberately matches the plugin's boot
   state, because hosts skip "select program 0" when already on 0; every other
   preset resets all parameters before applying, so none inherit leftovers.
+
+### GlitchGirl Neo X (eXtended)
+
+Neo X is a **clean break** from v1.0.0: new plugin ID and product name
+(`GlitchGirl Neo X`), so it installs **beside** the original instead of
+replacing it. Existing v1.0.0 projects keep loading v1.0.0. Every addition is
+off or neutral by default, so Neo X boots sounding like the 2005 plugin.
+
+All new controls live on the **NEO X strip**: click the orange **NEO X +** tab
+in the footer and it slides out under the panel (**NEO X -** tucks it away).
+The 2005 face is untouched.
+
+- **Buffer playback modes** - FORWARD (original), REVERSE, PING-PONG, TAPE-STOP
+  (the crash). Applies to the stutter and the retrig loop.
+- **Transient trigger** - TRIGGER chooses CLOCK, TRANSIENT or BOTH; HIT LEVEL
+  sets the threshold. EDGE SOFT crossfades slice edges (hard by default).
+- **Stereo offset** - shifts where the right channel reads its buffer.
+- **Output limiter** - zero-latency, -0.5 dBFS ceiling. **Off by default.**
+- **Retrig** - hold **F** on MIDI (any octave) or use RETRIG: loops the last
+  1-16 steps (LENGTH), starting 0-48 steps back (LOOK BACK), at host tempo.
+  With CHANCE up, retrigs also fire on their own; after a burst there is a
+  50% chance of a rest so lucky streaks cannot pile up. ROLL RATE sets how
+  often chance is rolled (every tick / beat / 2 beats / bar) and CURVE bends
+  the chance response (low settings get sparser). GRID SNAP quantizes retrig
+  starts to the host grid.
+- **29 presets** - the 11 original presets are untouched (slots 1-11), then 6
+  Extended presets and 12 mixed old/new presets.
+- **MIDI fix** - v1.0.0 did not declare MIDI input, so hosts never sent it
+  notes. Neo X does.
+
+Tempo features use host BPM/position; if a host (or a VST2 wrapper) does not
+pass them, Neo X falls back to 120 BPM and ignores grid snap.
 
 ### Interface
 
@@ -187,11 +219,11 @@ Two headless tools build alongside the plugin:
 ```bash
 # load the VST3, hammer it with random + extreme parameter states
 ./build/GGValidate_artefacts/Release/GGValidate \
-  "build/GlitchGirlNEO_artefacts/Release/VST3/GlitchGirl NEO.vst3"
+  "build/GlitchGirlNEO_artefacts/Release/VST3/GlitchGirl Neo X.vst3"
 
 # render demo audio through it
 ./build/GGRender_artefacts/Release/GGRender \
-  "build/GlitchGirlNEO_artefacts/Release/VST3/GlitchGirl NEO.vst3" ./demo
+  "build/GlitchGirlNEO_artefacts/Release/VST3/GlitchGirl Neo X.vst3" ./demo
 ```
 
 `GGValidate` checks that all 20 original control names are present, that no
