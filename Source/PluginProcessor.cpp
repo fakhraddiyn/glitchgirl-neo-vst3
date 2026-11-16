@@ -333,7 +333,99 @@ void GlitchGirlAudioProcessor::buildPresets()
             { bufferMode, 2.0f / 3.0f }, { trigSource, 1.0f }, { trigThresh, 0.50f },
             { stereoOff, 0.65f }, { sliceSoft, 0.20f }, { limiter, 1.0f },
             { retrigChance, 0.50f }, { retrigCurve, 0.50f }, { retrigRoll, 1.0f / 3.0f },
-            { retrigSnap, 1.0f }, { retrigLen, 7.0f / 15.0f }, { retrigBack, 8.0f / 48.0f } })
+            { retrigSnap, 1.0f }, { retrigLen, 7.0f / 15.0f }, { retrigBack, 8.0f / 48.0f } }),
+
+        // ---- a mix of the old controls and the new ----------------------------------
+        P ("BLUE BALLS BUFFER", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.25f }, { formOffset, 0.40f },
+            { lLarge, 0.30f }, { rLarge, 0.30f }, { lMid, 0.20f }, { rMid, 0.20f }, { lMicro, 0.05f }, { rMicro, 0.05f },
+            { lDice, 0.05f }, { rDice, 0.05f }, { lSlice, 0.15f }, { rSlice, 0.15f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { retrigChance, 0.50f }, { retrigLen, 7.0f / 15.0f }, { retrigRoll, 1.0f },
+            { retrigCurve, 0.60f }, { retrigSnap, 1.0f } }),
+
+        P ("PREMATURE EJECT", {
+            { formA, 0.6f }, { formB, 0.0f }, { speedA, 0.10f }, { speedB, 0.30f }, { formOffset, 0.30f },
+            { lLarge, 0.15f }, { rLarge, 0.15f }, { lMid, 0.10f }, { rMid, 0.10f }, { lMicro, 0.05f }, { rMicro, 0.05f },
+            { lDice, 0.10f }, { rDice, 0.10f }, { lSlice, 0.70f }, { rSlice, 0.70f },
+            { clicks, 0.0f }, { wetDry, 0.90f }, { volume, 0.80f },
+            { bufferMode, 1.0f }, { trigSource, 0.5f }, { trigThresh, 0.35f } }),
+
+        P ("TWERK TEAM SIX", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.30f }, { formOffset, 0.50f },
+            { lLarge, 0.25f }, { rLarge, 0.25f }, { lMid, 0.45f }, { rMid, 0.45f }, { lMicro, 0.25f }, { rMicro, 0.25f },
+            { lDice, 0.20f }, { rDice, 0.20f }, { lSlice, 0.35f }, { rSlice, 0.35f },
+            { clicks, 1.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 2.0f / 3.0f }, { stereoOff, 0.85f },
+            { retrigChance, 0.60f }, { retrigLen, 0.0f }, { retrigRoll, 1.0f / 3.0f },
+            { retrigCurve, 0.20f }, { retrigSnap, 1.0f } }),
+
+        P ("SPANK THE MONKEY", {
+            { formA, 0.8f }, { formB, 0.6f }, { speedA, 0.50f }, { speedB, 0.55f }, { formOffset, 0.60f },
+            { lLarge, 0.20f }, { rLarge, 0.20f }, { lMid, 0.30f }, { rMid, 0.30f }, { lMicro, 0.50f }, { rMicro, 0.50f },
+            { lDice, 0.30f }, { rDice, 0.30f }, { lSlice, 0.80f }, { rSlice, 0.80f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.70f },
+            { trigSource, 1.0f }, { trigThresh, 0.60f }, { limiter, 1.0f } }),
+
+        P ("DIRTY SANCHEZ DELAY", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.20f }, { formOffset, 0.50f },
+            { lLarge, 0.90f }, { rLarge, 0.85f }, { lMid, 0.80f }, { rMid, 0.75f }, { lMicro, 0.30f }, { rMicro, 0.30f },
+            { lDice, 0.10f }, { rDice, 0.10f }, { lSlice, 0.15f }, { rSlice, 0.15f },
+            { clicks, 0.0f }, { wetDry, 0.80f }, { volume, 0.70f },
+            { stereoOff, 0.80f }, { limiter, 1.0f } }),
+
+        P ("NIPPLE CLAMP CLICKS", {
+            { formA, 0.2f }, { formB, 0.0f }, { speedA, 0.60f }, { speedB, 0.50f }, { formOffset, 0.50f },
+            { lLarge, 0.10f }, { rLarge, 0.10f }, { lMid, 0.20f }, { rMid, 0.20f }, { lMicro, 0.80f }, { rMicro, 0.80f },
+            { lDice, 0.60f }, { rDice, 0.60f }, { lSlice, 0.30f }, { rSlice, 0.30f },
+            { clicks, 1.0f }, { wetDry, 0.90f }, { volume, 0.70f } }),
+
+        P ("BACKDOOR BOUNCE", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.30f }, { formOffset, 0.45f },
+            { lLarge, 0.20f }, { rLarge, 0.20f }, { lMid, 0.35f }, { rMid, 0.35f }, { lMicro, 0.15f }, { rMicro, 0.15f },
+            { lDice, 0.15f }, { rDice, 0.15f }, { lSlice, 0.50f }, { rSlice, 0.50f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 1.0f / 3.0f }, { stereoOff, 0.65f },
+            { retrigChance, 0.40f }, { retrigLen, 1.0f / 15.0f }, { retrigRoll, 1.0f / 3.0f }, { retrigSnap, 1.0f } }),
+
+        P ("LEATHER AND LASERS", {
+            { formA, 0.0f }, { formB, 0.8f }, { speedA, 0.80f }, { speedB, 0.70f }, { formOffset, 0.55f },
+            { lLarge, 0.20f }, { rLarge, 0.20f }, { lMid, 0.40f }, { rMid, 0.40f }, { lMicro, 0.70f }, { rMicro, 0.70f },
+            { lDice, 0.25f }, { rDice, 0.25f }, { lSlice, 0.40f }, { rSlice, 0.40f },
+            { clicks, 0.0f }, { wetDry, 0.95f }, { volume, 0.70f },
+            { trigSource, 1.0f }, { trigThresh, 0.45f }, { sliceSoft, 0.15f } }),
+
+        P ("BOUNCY CASTLE OF SIN", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.35f }, { formOffset, 0.50f },
+            { lLarge, 0.40f }, { rLarge, 0.40f }, { lMid, 0.50f }, { rMid, 0.50f }, { lMicro, 0.20f }, { rMicro, 0.20f },
+            { lDice, 0.20f }, { rDice, 0.20f }, { lSlice, 0.60f }, { rSlice, 0.60f },
+            { clicks, 1.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 2.0f / 3.0f }, { stereoOff, 0.15f }, { sliceSoft, 0.50f },
+            { retrigChance, 0.35f }, { retrigLen, 0.0f }, { retrigCurve, 0.50f } }),
+
+        P ("I LIKE IT WET AND SLOW", {
+            { formA, 0.6f }, { formB, 0.0f }, { speedA, 0.05f }, { speedB, 0.10f }, { formOffset, 0.50f },
+            { lLarge, 0.70f }, { rLarge, 0.70f }, { lMid, 0.50f }, { rMid, 0.50f }, { lMicro, 0.10f }, { rMicro, 0.10f },
+            { lDice, 0.05f }, { rDice, 0.05f }, { lSlice, 0.20f }, { rSlice, 0.20f },
+            { clicks, 0.0f }, { wetDry, 0.70f }, { volume, 0.80f },
+            { bufferMode, 1.0f / 3.0f }, { sliceSoft, 1.0f }, { stereoOff, 0.75f },
+            { retrigChance, 0.20f }, { retrigLen, 3.0f / 15.0f }, { retrigRoll, 1.0f }, { retrigCurve, 0.80f } }),
+
+        P ("SAFE WORD IS SINE WAVE", {
+            { formA, 1.0f }, { formB, 0.4f }, { speedA, 0.70f }, { speedB, 0.80f }, { formOffset, 0.70f },
+            { lLarge, 0.80f }, { rLarge, 0.80f }, { lMid, 0.80f }, { rMid, 0.80f }, { lMicro, 0.80f }, { rMicro, 0.80f },
+            { lDice, 0.50f }, { rDice, 0.50f }, { lSlice, 0.70f }, { rSlice, 0.70f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.70f },
+            { trigSource, 1.0f }, { trigThresh, 0.50f }, { limiter, 1.0f } }),
+
+        P ("ORGY OF ECHOES", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.15f }, { speedB, 0.40f }, { formOffset, 0.50f },
+            { lLarge, 1.0f }, { rLarge, 1.0f }, { lMid, 1.0f }, { rMid, 1.0f }, { lMicro, 0.60f }, { rMicro, 0.60f },
+            { lDice, 0.40f }, { rDice, 0.40f }, { lSlice, 0.50f }, { rSlice, 0.50f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.65f },
+            { bufferMode, 2.0f / 3.0f }, { stereoOff, 0.90f }, { trigSource, 1.0f }, { limiter, 1.0f },
+            { retrigChance, 0.50f }, { retrigLen, 3.0f / 15.0f }, { retrigRoll, 1.0f / 3.0f },
+            { retrigCurve, 0.30f }, { retrigSnap, 1.0f } })
     };
 }
 
