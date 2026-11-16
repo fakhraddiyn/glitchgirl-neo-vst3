@@ -1,4 +1,5 @@
 #pragma once
+#include <iostream>
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
@@ -142,6 +143,35 @@ private:
 };
 
 //==============================================================================
+// The NEO X strip: every control added in the eXtended version, kept off the
+// original 2005 panel. It slides out under the panel from the NEO X tab.
+//==============================================================================
+constexpr int GGNeoStripH = 150;
+
+class NeoStrip : public juce::Component
+{
+public:
+    explicit NeoStrip (GlitchGirlAudioProcessor&);
+
+    void paint (juce::Graphics&) override;
+
+private:
+    struct Label { juce::String text; float cx, cy; };
+
+    FilmKnob*   addKnob   (const char* id, const juce::String& name, const juce::String& label, float cx, float cy);
+    FilmButton* addSwitch (const char* id, const juce::String& name, const juce::String& label, float cx, float cy);
+
+    GlitchGirlAudioProcessor& proc;
+    juce::Image knobGrey, ledRed, frameArt;
+    std::vector<std::unique_ptr<FilmKnob>>   knobs;
+    std::vector<std::unique_ptr<FilmButton>> switches;
+    std::vector<Label> labels;
+    juce::String status;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NeoStrip)
+};
+
+//==============================================================================
 class GGScope : public juce::Component
 {
 public:
@@ -166,6 +196,8 @@ public:
     void demoSetArtOnly (bool);
     void demoSetEasterEgg (bool);
     void demoAdvance (double seconds);
+    void demoSetStrip (bool open) { setStripOpen (open); }
+    void demoDump() { std::cerr << "strip vis=" << strip.isVisible() << " b=" << strip.getBounds().toString() << " ed=" << getBounds().toString() << "\n"; }
 
 private:
     class Content : public juce::Component
@@ -180,6 +212,9 @@ private:
         void mouseDoubleClick (const juce::MouseEvent&) override;
 
         void advance (double seconds);
+
+        std::function<void()> onNeoTab;
+        void setNeoOpen (bool open) { neoTab.setButtonText (open ? "NEO X -" : "NEO X +"); }
 
         void setArtOnly (bool);
         void setEasterEgg (bool e) { easterEgg = e; repaint(); }
@@ -221,7 +256,7 @@ private:
         std::unique_ptr<FilmStep>   prevPreset, nextPreset;
         std::unique_ptr<FilmButton> syncSwitch, freezeSwitch;
         std::unique_ptr<FilmKnob>   divisionKnob;
-        juce::TextButton artButton;
+        juce::TextButton artButton, neoTab;
 
         juce::Image lcdArt, arrowL, arrowR, btnGreen, rockerArt;
 
@@ -233,10 +268,13 @@ private:
     };
 
     void timerCallback() override;
+    void setStripOpen (bool open);
 
     GlitchGirlAudioProcessor& processor;
     juce::LookAndFeel_V4 lnf;
     Content content;
+    NeoStrip strip;
+    bool stripOpen = false;
     juce::uint32 lastTickMs = 0;
 
     static constexpr int designW = 432;
