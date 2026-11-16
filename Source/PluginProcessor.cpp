@@ -27,6 +27,11 @@ namespace
         return { "FORWARD", "REVERSE", "PING-PONG", "TAPE-STOP" };
     }
 
+    juce::StringArray retrigRollNames()
+    {
+        return { "EVERY TICK", "EVERY BEAT", "EVERY 2 BEATS", "EVERY BAR" };
+    }
+
     juce::StringArray retrigLengthNames()
     {
         juce::StringArray a;
@@ -151,6 +156,12 @@ GlitchGirlAudioProcessor::createParameterLayout()
         juce::ParameterID { retrigLen, 2 }, "RETRIG LOOP LENGTH", retrigLengthNames(), 3));   // 4 steps
     layout.add (std::make_unique<ChoiceParam> (
         juce::ParameterID { retrigBack, 2 }, "RETRIG LOOK-BACK", retrigLookBackNames(), 0));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { retrigChance, 2 }, "RETRIG CHANCE", unit, 0.0f, pct()));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { retrigRoll, 2 }, "RETRIG ROLL RATE", retrigRollNames(), 0));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { retrigCurve, 2 }, "RETRIG CHANCE CURVE", unit, 0.0f, pct()));
 
     return layout;
 }
@@ -289,7 +300,7 @@ void GlitchGirlAudioProcessor::setCurrentProgram (int index)
         formA, formB, speedA, speedB, formOffset, wetDry, bypass,
         lLarge, rLarge, lMid, rMid, lMicro, rMicro,
         lDice, rDice, lSlice, rSlice, clicks,
-        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff, limiter, retrig, retrigLen, retrigBack
+        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff, limiter, retrig, retrigLen, retrigBack, retrigChance, retrigRoll, retrigCurve
     };
 
     for (auto* id : allIDs)
@@ -314,6 +325,7 @@ void GlitchGirlAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     outLimiter.prepare (sr);
 
     clockCounter = 0;
+    rtWasBusy = rtAutoBurst = false; rtRestRemain = 0; rtRollPhase = 0; rtRollOpen = true;
     clockPeriod  = juce::jmax (16, (int) (sr / 12.0));
 
     smoothedMix .reset (sr, 0.02);
@@ -449,6 +461,11 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     const int rtSteps       = 1 + juce::jlimit (0, 15, (int) param (GGParam::retrigLen));
     const int rtBack        = juce::jlimit (0, 48, (int) param (GGParam::retrigBack));
     const bool retrigOn     = (param (GGParam::retrig) > 0.5f) || midiRetrigHeld;
+    // CURVE bends the chance knob so the low end gets rarer: 0 = straight, 100% = cubed.
+    const float retrigChance = std::pow (param (GGParam::retrigChance),
+                                         1.0f + 2.0f * param (GGParam::retrigCurve));
+    static const int kRollBeats[] = { 0, 1, 2, 4 };
+    const int rollInterval = kRollBeats[juce::jlimit (0, 3, (int) param (GGParam::retrigRoll))] * 4 * rtStepSamples;
     chanL.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
     chanR.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
 
@@ -510,6 +527,25 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             ? (int) syncedPeriod
             : juce::jmax (16, (int) (sampleRate / (3.0 + (double) lfoB * 37.0)));
 
+        // After a random retrig lets go there is a 50% chance it rests: no new random
+        // retrig for 4-16 steps, so it can't string together a lucky streak.
+        {
+            const bool busyNow = chanL.retrigBusy();
+            if (retrigOn) rtAutoBurst = false;
+            if (rtWasBusy && ! busyNow && rtAutoBurst)
+            {
+                rtAutoBurst = false;
+                if (rtRng.nextFloat() < 0.5f)
+                    rtRestRemain = (4 + rtRng.nextInt (13)) * rtStepSamples;
+            }
+            rtWasBusy = busyNow;
+            if (rtRestRemain > 0) --rtRestRemain;
+        }
+
+        // Roll windows: on the beat / bar grid, or every tick when ROLL RATE is EVERY TICK.
+        if (rollInterval <= 0) rtRollOpen = true;
+        else if (++rtRollPhase >= rollInterval) { rtRollPhase = 0; rtRollOpen = true; }
+
         bool tick = false;
         if (--clockCounter <= 0)
         {
@@ -531,6 +567,21 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             if (chanL.onTick (diceL, sliceL, clockPeriod, clicksOn, 0.30f)) ++hits;
             if (right != nullptr)
                 if (chanR.onTick (diceR, sliceR, clockPeriod, clicksOn, 0.30f)) ++hits;
+
+            // Random retrig: both sides grab the same loop at the same moment, then
+            // let go after a few passes.
+            const bool rolling = rtRollOpen;
+            rtRollOpen = false;     // one roll per window, taken at the first tick inside it
+
+            if (rolling && retrigChance > 0.0f && rtRestRemain <= 0 && ! chanL.retrigBusy()
+                && rtRng.nextFloat() < retrigChance)
+            {
+                const int reps = 2 + rtRng.nextInt (4);
+                chanL.autoRetrig (rtStepSamples, rtSteps, rtBack, reps);
+                if (right != nullptr) chanR.autoRetrig (rtStepSamples, rtSteps, rtBack, reps);
+                rtAutoBurst = true;
+                ++hits;
+            }
         }
 
         const float microMod = microBase * (1.0f + lfoB * 1.8f);
