@@ -271,7 +271,69 @@ void GlitchGirlAudioProcessor::buildPresets()
             { lLarge, 1.0f }, { rLarge, 1.0f }, { lMid, 1.0f }, { rMid, 1.0f },
             { lMicro, 1.0f }, { rMicro, 1.0f },
             { lDice, 0.85f }, { rDice, 0.85f }, { lSlice, 0.85f }, { rSlice, 0.85f },
-            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.65f } })
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.65f } }),
+
+        // ---- Extended presets (GlitchGirl NEO X): these use the new controls ------
+        P ("STUTTERING STANLEY", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.30f },
+            { formOffset, 0.40f },
+            { lLarge, 0.30f }, { rLarge, 0.30f }, { lMid, 0.25f }, { rMid, 0.25f },
+            { lMicro, 0.10f }, { rMicro, 0.10f },
+            { lDice, 0.10f }, { rDice, 0.10f }, { lSlice, 0.20f }, { rSlice, 0.20f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { retrigChance, 0.45f }, { retrigLen, 1.0f / 15.0f }, { retrigRoll, 1.0f / 3.0f },
+            { retrigCurve, 0.30f }, { retrigSnap, 1.0f } }),
+
+        P ("TAPPED AND TUCKED", {
+            { formA, 0.6f }, { formB, 0.0f }, { speedA, 0.10f }, { speedB, 0.20f },
+            { formOffset, 0.30f },
+            { lLarge, 0.20f }, { rLarge, 0.20f }, { lMid, 0.15f }, { rMid, 0.15f },
+            { lMicro, 0.05f }, { rMicro, 0.05f },
+            { lDice, 0.05f }, { rDice, 0.05f }, { lSlice, 0.50f }, { rSlice, 0.50f },
+            { clicks, 0.0f }, { wetDry, 0.90f }, { volume, 0.80f },
+            { bufferMode, 1.0f }, { trigSource, 0.5f }, { trigThresh, 0.55f } }),
+
+        P ("THAI PING PONG SHOW", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.25f },
+            { formOffset, 0.50f },
+            { lLarge, 0.35f }, { rLarge, 0.35f }, { lMid, 0.40f }, { rMid, 0.40f },
+            { lMicro, 0.10f }, { rMicro, 0.10f },
+            { lDice, 0.12f }, { rDice, 0.12f }, { lSlice, 0.45f }, { rSlice, 0.45f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 2.0f / 3.0f }, { stereoOff, 0.75f }, { sliceSoft, 0.35f },
+            { retrigChance, 0.25f }, { retrigRoll, 1.0f }, { retrigLen, 3.0f / 15.0f } }),
+
+        P ("BACKWARDS BOUNCER", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.35f },
+            { formOffset, 0.45f },
+            { lLarge, 0.25f }, { rLarge, 0.25f }, { lMid, 0.30f }, { rMid, 0.30f },
+            { lMicro, 0.20f }, { rMicro, 0.20f },
+            { lDice, 0.10f }, { rDice, 0.10f }, { lSlice, 0.60f }, { rSlice, 0.60f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 1.0f / 3.0f }, { trigSource, 1.0f }, { trigThresh, 0.40f },
+            { retrigChance, 0.30f }, { retrigRoll, 2.0f / 3.0f }, { retrigBack, 4.0f / 48.0f },
+            { retrigLen, 3.0f / 15.0f } }),
+
+        P ("WIDE ASS", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.30f },
+            { formOffset, 0.50f },
+            { lLarge, 0.50f }, { rLarge, 0.50f }, { lMid, 0.50f }, { rMid, 0.50f },
+            { lMicro, 0.30f }, { rMicro, 0.30f },
+            { lDice, 0.15f }, { rDice, 0.15f }, { lSlice, 0.30f }, { rSlice, 0.30f },
+            { clicks, 1.0f }, { wetDry, 0.85f }, { volume, 0.75f },
+            { stereoOff, 0.10f }, { sliceSoft, 0.60f }, { limiter, 1.0f } }),
+
+        P ("EXTENDED MAG", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.15f }, { speedB, 0.35f },
+            { formOffset, 0.50f },
+            { lLarge, 0.50f }, { rLarge, 0.50f }, { lMid, 0.45f }, { rMid, 0.45f },
+            { lMicro, 0.20f }, { rMicro, 0.20f },
+            { lDice, 0.15f }, { rDice, 0.15f }, { lSlice, 0.40f }, { rSlice, 0.40f },
+            { clicks, 1.0f }, { wetDry, 0.90f }, { volume, 0.75f },
+            { bufferMode, 2.0f / 3.0f }, { trigSource, 1.0f }, { trigThresh, 0.50f },
+            { stereoOff, 0.65f }, { sliceSoft, 0.20f }, { limiter, 1.0f },
+            { retrigChance, 0.50f }, { retrigCurve, 0.50f }, { retrigRoll, 1.0f / 3.0f },
+            { retrigSnap, 1.0f }, { retrigLen, 7.0f / 15.0f }, { retrigBack, 8.0f / 48.0f } })
     };
 }
 
