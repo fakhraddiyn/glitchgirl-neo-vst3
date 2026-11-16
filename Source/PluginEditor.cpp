@@ -266,7 +266,6 @@ GlitchGirlAudioProcessorEditor::Content::Content (GlitchGirlAudioProcessor& p)
 {
     baseArt  = loadPng (BinaryData::base_png,        BinaryData::base_pngSize);
     suitArt  = loadPng (BinaryData::suit_png,        BinaryData::suit_pngSize);
-    mouthArt = loadPng (BinaryData::mouth_png,       BinaryData::mouth_pngSize);
     knobBig  = loadPng (BinaryData::knob_big_png,    BinaryData::knob_big_pngSize);
     knobGreen= loadPng (BinaryData::knob_green_png,  BinaryData::knob_green_pngSize);
     knobGrey = loadPng (BinaryData::knob_grey_png,   BinaryData::knob_grey_pngSize);
@@ -278,12 +277,16 @@ GlitchGirlAudioProcessorEditor::Content::Content (GlitchGirlAudioProcessor& p)
     arrowR   = loadPng (BinaryData::arrow_r_png,     BinaryData::arrow_r_pngSize);
     btnGreen = loadPng (BinaryData::btn_green_png,   BinaryData::btn_green_pngSize);
     rockerArt= loadPng (BinaryData::rocker_png,      BinaryData::rocker_pngSize);
-   #if GG_HAS_TORSO_STRIP
-    torsoStrip     = loadPng (BinaryData::torso_strip_png,      BinaryData::torso_strip_pngSize);
-   #endif
-   #if GG_HAS_TORSO_STRIP_BARE
-    torsoStripBare = loadPng (BinaryData::torso_strip_bare_png, BinaryData::torso_strip_bare_pngSize);
-   #endif
+    bodyAnim     = loadPng (BinaryData::body_anim_png,      BinaryData::body_anim_pngSize);
+    bodyAnimBare = loadPng (BinaryData::body_anim_bare_png, BinaryData::body_anim_bare_pngSize);
+
+    // the default skin: the bare panel with the bodysuit laid on. The easter
+    // egg simply shows the panel without it.
+    clothedArt = baseArt.createCopy();
+    {
+        juce::Graphics cg (clothedArt);
+        cg.drawImageAt (suitArt, 155, 151);
+    }
 
     auto& st = proc.apvts;
 
@@ -432,23 +435,6 @@ void GlitchGirlAudioProcessorEditor::Content::advance (double seconds)
 
     hitGlow *= 0.86f;
 
-    // eyelid flutter - her eyes are closed in the art, so this is a brief
-    // squash of the lash line rather than a literal blink
-    if (blinkPhase >= 0.0)
-    {
-        blinkPhase += seconds;
-        if (blinkPhase > 0.20) blinkPhase = -1.0;
-    }
-    else
-    {
-        blinkTimer -= seconds;
-        if (blinkTimer <= 0.0)
-        {
-            blinkPhase = 0.0;
-            blinkTimer = 2.5 + flickerRng.nextFloat() * 4.5f;
-        }
-    }
-
     sweepPhase += seconds * 0.17;
     if (sweepPhase > 1.0) sweepPhase -= 1.0;
 
@@ -522,37 +508,34 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
     const float sy = (float) full.getHeight() / 532.0f;
 
     // ---- base artwork ------------------------------------------------------
-    g.drawImage (baseArt, full.toFloat(), juce::RectanglePlacement::fillDestination);
+    // Default is the clothed panel; the easter egg is the bare one.
+    const juce::Image& skin = easterEgg ? baseArt : clothedArt;
+    g.drawImage (skin, full.toFloat(), juce::RectanglePlacement::fillDestination);
 
     // ---- breathing ---------------------------------------------------------
-    // Hand-drawn torso cycle, played as a filmstrip. Warping a flat painting
-    // was tried four ways and smears every time: it can move pixels but not
-    // the shading that sits on them. Drawn frames carry their own shading, so
-    // there is nothing to fake.
-    //
-    // Drop a strip at Resources/torso_strip.png (168 wide, 260 per frame,
-    // stacked vertically) and it plays automatically. Absent, she holds still.
+    // Her animation, cut from the animator's frames (Tools/make_body_anim.py)
+    // and laid over the untouched panel. Only the area that moves is in the
+    // strip, so everything else stays exactly as drawn.
+    auto playStrip = [&] (const juce::Image& strip, int cx, int cy, int cw, int ch,
+                          int cols, int frames, double frameSeconds)
     {
-        const juce::Image& strip = (easterEgg && torsoStripBare.isValid())
-                                 ? torsoStripBare : torsoStrip;
+        if (! strip.isValid()) return;
+        const double perFrame = frameSeconds / juce::jmax (0.05f, GGBreath::motionRate);
+        const int idx = (int) std::fmod (clock / perFrame, (double) frames);
+        const auto cell = strip.getClippedImage ({ (idx % cols) * cw, (idx / cols) * ch, cw, ch });
+        g.drawImage (cell, juce::Rectangle<float> ((float) cx * sx, (float) cy * sy,
+                                                   (float) cw * sx, (float) ch * sy),
+                     juce::RectanglePlacement::stretchToFit);
+    };
 
-        if (strip.isValid() && strip.getHeight() >= GGTorso::h * 2)
-        {
-            const int n = strip.getHeight() / GGTorso::h;
-
-            double u = std::fmod (clock / GGTorso::loopSeconds * GGBreath::motionRate, 2.0);
-            if (u > 1.0) u = 2.0 - u;                     // ping-pong, no seam
-            const int idx = juce::jlimit (0, n - 1, (int) (u * (n - 1) + 0.5));
-
-            g.drawImage (strip,
-                         (int) std::round (GGTorso::x * sx),
-                         (int) std::round (GGTorso::y * sy),
-                         (int) std::round (GGTorso::w * sx),
-                         (int) std::round (GGTorso::h * sy),
-                         0, idx * GGTorso::h, GGTorso::w, GGTorso::h,
-                         false);
-        }
-    }
+    if (easterEgg)
+        playStrip (bodyAnimBare, GGBodyAnimBare::x, GGBodyAnimBare::y, GGBodyAnimBare::w,
+                   GGBodyAnimBare::h, GGBodyAnimBare::cols, GGBodyAnimBare::frames,
+                   GGBodyAnimBare::frameSeconds);
+    else
+        playStrip (bodyAnim, GGBodyAnim::x, GGBodyAnim::y, GGBodyAnim::w,
+                   GGBodyAnim::h, GGBodyAnim::cols, GGBodyAnim::frames,
+                   GGBodyAnim::frameSeconds);
 
     // ---- glitch tear on hits ----------------------------------------------
     if (flashFrames > 0)
@@ -565,7 +548,7 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
             const int dx = flickerRng.nextInt (17) - 8;
             juce::Graphics::ScopedSaveState ss (g);
             g.reduceClipRegion (0, by, full.getWidth(), bh);
-            g.drawImage (baseArt,
+            g.drawImage (skin,
                          juce::Rectangle<float> ((float) dx, 0.0f,
                                                  (float) full.getWidth(),
                                                  (float) full.getHeight()),
@@ -575,25 +558,6 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
         g.fillRect (full.withTrimmedRight (3));
         g.setColour (juce::Colour (0xff2bffff).withAlpha (0.08f));
         g.fillRect (full.withTrimmedLeft (3));
-    }
-
-    // ---- eyelid flutter ----------------------------------------------------
-    if (blinkPhase >= 0.0 && baseArt.isValid())
-    {
-        const float k = (float) std::sin (blinkPhase / 0.20 * juce::MathConstants<double>::pi);
-        const float squash = 1.0f - 0.45f * k;
-
-        const juce::Rectangle<int> eyes ((int) (150 * sx), (int) (92 * sy),
-                                         (int) (106 * sx), (int) (15 * sy));
-        juce::Graphics::ScopedSaveState ss (g);
-        g.reduceClipRegion (eyes);
-        const float h = eyes.getHeight() * squash;
-        g.drawImage (baseArt,
-                     juce::Rectangle<float> (0.0f,
-                                             (float) eyes.getY() + (eyes.getHeight() - h) * 0.5f,
-                                             (float) full.getWidth(),
-                                             (float) full.getHeight()),
-                     juce::RectanglePlacement::stretchToFit);
     }
 
     // ---- energy pulses through the tubes -----------------------------------
@@ -642,17 +606,6 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
         g.fillRoundedRectangle (bar, 3.0f);
         g.setColour (GGCol::accent.withAlpha (0.30f));
         g.drawRoundedRectangle (bar, 3.0f, 1.0f);
-    }
-
-    // ---- audio-reactive mouth ---------------------------------------------
-    if (mouthArt.isValid())
-    {
-        const float open = juce::jlimit (0.0f, 1.0f, level);
-        g.drawImage (mouthArt,
-                     juce::Rectangle<float> (169.0f * sx, 106.0f * sy,
-                                             62.0f * sx,
-                                             37.0f * sy * (1.0f + open * 0.7f)),
-                     juce::RectanglePlacement::stretchToFit);
     }
 }
 

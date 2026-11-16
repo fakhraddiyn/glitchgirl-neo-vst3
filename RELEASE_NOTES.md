@@ -33,14 +33,16 @@ The easter egg survives. Triple-click her mouth.
 - **Freeze / hold** - latches the buffer into a stutter loop.
 - **Preset bank** - the 2005 preset names as working presets.
 - **Art-only view** - ART button, or double-click the artwork.
-- **Reactive visuals** - audio-driven mouth, energy pulses through the hoses,
+- **She breathes** - a looping animation on both skins, laid over the original
+  artwork so the rest of the panel stays exactly as drawn.
+- **Reactive visuals** - energy pulses through the hoses, machinery lamps,
   panel tear and RGB split on glitch hits, CRT sweep, live scope.
 
 ## Known gaps
 
-- The torso breathing animation isn't in this release. Several approaches were
-  tried and none held up; it needs hand-drawn frames. The player is already in
-  the code, so it can land in a later build without changes elsewhere.
+- Her mouth and eyelids no longer react to the audio. The animation moves her
+  head, so those overlays were retired rather than left drifting off her face.
+- On the easter egg skin only her chest and shoulders move.
 - VST2 is not available. Steinberg stopped licensing the VST2 SDK in 2018.
 
 ## Building

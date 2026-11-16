@@ -52,7 +52,8 @@ target_compile_definitions(GlitchGirlNEO PUBLIC
 set(GG_ART_SOURCES
     Resources/base.png           # panel artwork (bare)
     Resources/suit.png           # bodysuit overlay - hidden by the easter egg
-    Resources/mouth.png          # audio-reactive mouth
+    Resources/body_anim.png      # her breathing cycle, cut from the animation (Tools/make_body_anim.py)
+    Resources/body_anim_bare.png # the same for the easter egg skin
     Resources/knob_big.png       # 46x50, 36 frames - the 0..100 bypass knob
     Resources/knob_green.png     # 40x40, 39 frames - green-pointer knobs
     Resources/knob_grey.png      # 34x32, 37 frames - glitch level knobs
@@ -65,22 +66,7 @@ set(GG_ART_SOURCES
     Resources/btn_green.png      # 20x20 x2 - green square toggle (SYNC)
     Resources/rocker.png)        # 18x20 x3 - rocker switch (FREEZE)
 
-foreach(strip torso_strip torso_strip_bare)
-    string(TOUPPER ${strip} STRIP_UC)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/Resources/${strip}.png")
-        list(APPEND GG_ART_SOURCES Resources/${strip}.png)
-        set(GG_HAS_${STRIP_UC} 1)
-        message(STATUS "GlitchGirl: ${strip}.png found - breathing cycle enabled")
-    else()
-        set(GG_HAS_${STRIP_UC} 0)
-    endif()
-endforeach()
-
 juce_add_binary_data(GlitchGirlArt SOURCES ${GG_ART_SOURCES})
-
-target_compile_definitions(GlitchGirlNEO PUBLIC
-    GG_HAS_TORSO_STRIP=${GG_HAS_TORSO_STRIP}
-    GG_HAS_TORSO_STRIP_BARE=${GG_HAS_TORSO_STRIP_BARE})
 
 target_link_libraries(GlitchGirlNEO PRIVATE GlitchGirlArt)
 
@@ -157,9 +143,7 @@ if(GG_BUILD_VALIDATOR)
         JUCE_USE_CURL=0
         JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_REPORT_APP_USAGE=0
-        JUCE_STANDALONE_APPLICATION=1
-        GG_HAS_TORSO_STRIP=${GG_HAS_TORSO_STRIP}
-        GG_HAS_TORSO_STRIP_BARE=${GG_HAS_TORSO_STRIP_BARE})
+        JUCE_STANDALONE_APPLICATION=1)
 
     # Demo film renderer
     juce_add_console_app(GGFilm PRODUCT_NAME "GGFilm")
@@ -167,9 +151,7 @@ if(GG_BUILD_VALIDATOR)
     juce_generate_juce_header(GGFilm)
     target_compile_definitions(GGFilm PUBLIC
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0
-        JUCE_REPORT_APP_USAGE=0 JUCE_STANDALONE_APPLICATION=1
-        GG_HAS_TORSO_STRIP=${GG_HAS_TORSO_STRIP}
-        GG_HAS_TORSO_STRIP_BARE=${GG_HAS_TORSO_STRIP_BARE})
+        JUCE_REPORT_APP_USAGE=0 JUCE_STANDALONE_APPLICATION=1)
     target_link_libraries(GGFilm PRIVATE
         juce::juce_audio_utils juce::juce_dsp GlitchGirlArt
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)

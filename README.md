@@ -98,9 +98,13 @@ the status strip, so the panel stays readable without captions everywhere.
 - **The easter egg** is intact. The 2005 build shipped two panel states: the
   base art and a 147x245 bodysuit overlay stamped at (155,151). The suit is the
   default, as it was originally. *Triple-click her mouth* to toggle it.
-- **Reactive visuals** — her mouth moves with the output level (using the
-  original 62x37 MOUTH asset at its original position), the panel tears and
-  RGB-splits on glitch hits, and a live scope runs along the bottom.
+- **She breathes.** Both skins have a looping animation. It was cut from an
+  animation of the original panel and laid over the untouched artwork, so
+  everything that doesn't move (background, labels, knobs, frame) is exactly
+  as drawn in 2005. The generator for this lives in `Tools/make_body_anim.py`.
+- **Reactive visuals** - the panel tears and RGB-splits on glitch hits, energy
+  pulses run through the hoses, the machinery lamps light with glitch
+  activity, and a live scope runs along the bottom.
 
 ---
 

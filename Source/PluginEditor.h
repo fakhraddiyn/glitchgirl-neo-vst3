@@ -18,15 +18,8 @@ namespace GGBreath
     extern float motionRate;  // loop speed multiplier
 }
 
-//==============================================================================
-// Hand-drawn torso animation. Frames are stacked vertically; the plugin plays
-// them ping-ponged. Region and frame height are fixed by the artist kit.
-//==============================================================================
-namespace GGTorso
-{
-    inline constexpr int x = 148, y = 144, w = 168, h = 260;
-    inline constexpr double loopSeconds = 5.0;
-}
+#include "GGBodyAnim.h"       // where the breathing cycle sits in the panel, and its timing
+#include "GGBodyAnimBare.h"   // the same for the easter egg skin
 
 //==============================================================================
 // Shared palette.
@@ -203,7 +196,7 @@ private:
 
         GlitchGirlAudioProcessor& proc;
 
-        juce::Image baseArt, suitArt, mouthArt;
+        juce::Image baseArt, suitArt, clothedArt, bodyAnim, bodyAnimBare;
         juce::Image knobBig, knobGreen, knobGrey, ledRed, ledGreen, faderArt;
 
         bool easterEgg = false;
@@ -231,10 +224,7 @@ private:
         juce::TextButton artButton;
 
         juce::Image lcdArt, arrowL, arrowR, btnGreen, rockerArt;
-        juce::Image torsoStrip, torsoStripBare;   // optional hand-drawn cycles
 
-        double blinkTimer = 2.0;     // seconds until the next eyelid flutter
-        double blinkPhase = -1.0;    // >=0 while fluttering
         double sweepPhase = 0.0;     // CRT sweep position
 
         GGScope scope;

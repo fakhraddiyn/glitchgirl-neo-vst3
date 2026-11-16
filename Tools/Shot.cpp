@@ -30,6 +30,7 @@ int main (int argc, char** argv)
 
     ed->setSize (432 * scale, 532 * scale);
     if (artOnly) ed->demoSetArtOnly (true);
+    if (argc > 10 && juce::String (argv[10]) == "egg") ed->demoSetEasterEgg (true);
 
     // step the clock forward in small increments so the breath driver lands
     // exactly where it would in real time
