@@ -27,6 +27,20 @@ namespace
         return { "FORWARD", "REVERSE", "PING-PONG", "TAPE-STOP" };
     }
 
+    juce::StringArray retrigLengthNames()
+    {
+        juce::StringArray a;
+        for (int i = 1; i <= 16; ++i) a.add (juce::String (i) + (i == 1 ? " STEP" : " STEPS"));
+        return a;
+    }
+
+    juce::StringArray retrigLookBackNames()
+    {
+        juce::StringArray a;
+        for (int i = 0; i <= 48; ++i) a.add (i == 0 ? juce::String ("NOW") : juce::String (i) + " STEPS BACK");
+        return a;
+    }
+
     juce::AudioParameterFloatAttributes pct()
     {
         return juce::AudioParameterFloatAttributes()
@@ -131,6 +145,12 @@ GlitchGirlAudioProcessor::createParameterLayout()
         })));
     layout.add (std::make_unique<BoolParam> (
         juce::ParameterID { limiter, 2 }, "OUTPUT LIMITER", false));
+    layout.add (std::make_unique<BoolParam> (
+        juce::ParameterID { retrig, 2 }, "RETRIG HOLD", false));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { retrigLen, 2 }, "RETRIG LOOP LENGTH", retrigLengthNames(), 3));   // 4 steps
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { retrigBack, 2 }, "RETRIG LOOK-BACK", retrigLookBackNames(), 0));
 
     return layout;
 }
@@ -269,7 +289,7 @@ void GlitchGirlAudioProcessor::setCurrentProgram (int index)
         formA, formB, speedA, speedB, formOffset, wetDry, bypass,
         lLarge, rLarge, lMid, rMid, lMicro, rMicro,
         lDice, rDice, lSlice, rSlice, clicks,
-        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff, limiter
+        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff, limiter, retrig, retrigLen, retrigBack
     };
 
     for (auto* id : allIDs)
@@ -380,7 +400,7 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     chanR.setBufferOffset ((int) (juce::jmax (0.0f,  stereoOffset) * (float) maxOffset));
 
     // ---- MIDI triggering ---------------------------------------------------
-    // C = dice hit, D = slice hit, E = freeze while held (any octave).
+    // C = dice hit, D = slice hit, E = freeze while held, F = retrig loop while held (any octave).
     bool midiDice = false, midiSlice = false;
 
     for (const auto meta : midiMessages)
@@ -394,6 +414,7 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                 case 0: midiDice  = true; break;
                 case 2: midiSlice = true; break;
                 case 4: midiFreezeHeld = true; break;
+                case 5: midiRetrigHeld = true; break;
                 default: break;
             }
         }
@@ -401,15 +422,35 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         {
             midiFreezeHeld = false;
         }
+        else if (m.isNoteOff() && (m.getNoteNumber() % 12) == 5)
+        {
+            midiRetrigHeld = false;
+        }
         else if (m.isAllNotesOff() || m.isAllSoundOff())
         {
             midiFreezeHeld = false;
+            midiRetrigHeld = false;
         }
     }
 
     const bool freezeOn = (param (GGParam::freeze) > 0.5f) || midiFreezeHeld;
     chanL.setFreeze (freezeOn);
     chanR.setFreeze (freezeOn);
+
+    // Retrig loops a number of sixteenth-note steps, so it needs a tempo: the host's,
+    // or 120 BPM when there isn't one.
+    double hostBpm = 120.0;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+            if (auto b = pos->getBpm())
+                hostBpm = juce::jlimit (40.0, 300.0, *b);
+
+    const int rtStepSamples = (int) (sampleRate * 60.0 / hostBpm / 4.0);
+    const int rtSteps       = 1 + juce::jlimit (0, 15, (int) param (GGParam::retrigLen));
+    const int rtBack        = juce::jlimit (0, 48, (int) param (GGParam::retrigBack));
+    const bool retrigOn     = (param (GGParam::retrig) > 0.5f) || midiRetrigHeld;
+    chanL.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
+    chanR.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
 
     uint32_t hits = uiGlitchHits.load();
 

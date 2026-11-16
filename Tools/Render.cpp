@@ -119,10 +119,11 @@ namespace
 //
 // Script lines:   set  <seconds> "<PARAMETER NAME>" <normalised 0..1>
 //                 note <seconds> <midi note number>
+//                 prog <seconds> <preset index>
 //==============================================================================
 namespace
 {
-    struct SongEvent { double t = 0.0; bool isNote = false; juce::String name; float value = 0.0f; int note = 0; bool done = false; };
+    struct SongEvent { double t = 0.0; bool isNote = false; bool isProg = false; juce::String name; float value = 0.0f; int note = 0; bool done = false; };
 
     std::vector<SongEvent> loadScript (const juce::File& f)
     {
@@ -146,6 +147,11 @@ namespace
             {
                 e.name  = tok[2].unquoted();
                 e.value = tok[3].getFloatValue();
+            }
+            else if (tok[0] == "prog")
+            {
+                e.isProg = true;
+                e.note   = tok[2].getIntValue();
             }
             else if (tok[0] == "note")
             {
@@ -210,7 +216,9 @@ namespace
                 const int at = (int) std::llround (e.t * rate);
                 if (at >= pos + len) break;
 
-                if (e.isNote)
+                if (e.isProg)
+                    inst->setCurrentProgram (e.note);
+                else if (e.isNote)
                 {
                     const int off = juce::jmax (0, at - pos);
                     midi.addEvent (juce::MidiMessage::noteOn (1, e.note, 0.9f), off);

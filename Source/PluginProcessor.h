@@ -48,6 +48,9 @@ namespace GGParam
     static constexpr const char* sliceSoft  = "slice_edge_softness";
     static constexpr const char* stereoOff  = "stereo_buffer_offset";
     static constexpr const char* limiter    = "output_limiter";
+    static constexpr const char* retrig     = "retrig_hold";
+    static constexpr const char* retrigLen  = "retrig_length";
+    static constexpr const char* retrigBack = "retrig_lookback";
 }
 
 //==============================================================================
@@ -287,6 +290,13 @@ public:
         historyWrite = 0;
 
         freezeBuf.assign ((size_t) (sr * 0.5), 0.0f);
+
+        // Retrig keeps 64 sixteenth-note steps (4 bars) of audio, down to 40 BPM.
+        longSize  = (int) (sr * 25.0);
+        longHist.assign ((size_t) longSize, 0.0f);
+        longWrite = 0;
+        rtBuf.assign ((size_t) (sr * 6.5), 0.0f);
+        rtLen = rtPos = rtTail = rtFade = rtFadeLeft = 0; rtActive = rtStarting = false;
         freezeLen = 0; freezePos = 0; frozen = false;
 
         gateRemain = 0; gateGain = 1.0f;
@@ -301,6 +311,8 @@ public:
     {
         large.reset(); mid.reset(); micro.reset();
         std::fill (history.begin(), history.end(), 0.0f);
+        std::fill (longHist.begin(), longHist.end(), 0.0f);
+        longWrite = 0; rtActive = false; rtTail = 0;
         historyWrite = 0; gateRemain = 0; sliceActive = false;
         clickRemain = 0; gateGain = 1.0f; frozen = false;
         resetTape();
@@ -378,6 +390,37 @@ public:
         sliceActive = true;
     }
 
+    // Retrig: while held, loops the last `steps` sixteenth-note steps, optionally taken
+    // from further back (up to 4 bars of history in total). Grabbed on press.
+    void setRetrig (bool on, int stepSamples, int steps, int lookBackSteps) noexcept
+    {
+        if (on && ! rtActive)
+        {
+            resetTape();
+            sliceActive = false; carryActive = false;
+
+            stepSamples = juce::jmax (8, stepSamples);
+            rtLen = juce::jlimit (64, (int) rtBuf.size() - 1, steps * stepSamples);
+
+            int start = longWrite - (lookBackSteps + steps) * stepSamples - bufferOffset;
+            start %= longSize; if (start < 0) start += longSize;
+            for (int i = 0; i < rtLen; ++i)
+                rtBuf[(size_t) i] = longHist[(size_t) ((start + i) % longSize)];
+
+            rtFade     = juce::jmin ((int) (sampleRate * 0.0025 * (double) sliceSoftness + 0.5), rtLen / 4);
+            rtFadeLeft = 0;
+            rtPos      = 0;
+            rtTail     = 0;
+            rtStarting = true;
+            rtActive   = true;
+        }
+        else if (! on && rtActive)
+        {
+            rtActive = false;
+            rtTail   = rtFade;
+        }
+    }
+
     // Freeze latches the most recent slice of audio and loops it until released.
     void setFreeze (bool shouldFreeze) noexcept
     {
@@ -406,6 +449,8 @@ public:
     {
         history[(size_t) historyWrite] = dry;
         historyWrite = (historyWrite + 1) % historySize;
+        longHist[(size_t) longWrite] = dry;
+        longWrite = (longWrite + 1) % longSize;
 
         // ---- freeze short-circuits the whole chain --------------------------
         if (frozen && freezeLen > 0)
@@ -488,6 +533,38 @@ public:
             lastSliceOut = x;
             ++slicePos;
             if (--sliceRemain <= 0) sliceActive = false;
+        }
+
+        // ---- retrig loop: replaces the signal while held ---------------------
+        if (rtActive || rtTail > 0)
+        {
+            const int span = (bufferMode == bmPingPong ? rtLen * 2 : rtLen);
+            rtPos %= span;
+
+            int ri = rtPos;
+            if (bufferMode == bmReverse)
+                ri = rtLen - 1 - rtPos;
+            else if (bufferMode == bmPingPong)
+                ri = (rtPos < rtLen ? rtPos : span - 1 - rtPos);
+
+            float s = rtBuf[(size_t) ri];
+
+            if (rtStarting) { rtCarry = x; rtFadeLeft = rtFade; rtStarting = false; }
+            if (rtFadeLeft > 0)
+            {
+                s += (rtCarry - s) * ((float) rtFadeLeft / (float) (rtFade + 1));
+                --rtFadeLeft;
+            }
+            rtLast = s;
+
+            if (++rtPos >= span)
+            {
+                rtPos = 0;
+                if (bufferMode != bmPingPong && rtFade > 0) { rtCarry = rtLast; rtFadeLeft = rtFade; }
+            }
+
+            if (rtActive) x = s;
+            else { x += (s - x) * ((float) rtTail / (float) (rtFade + 1)); --rtTail; }
         }
 
         // ---- tape stop: the read head starts on the live signal and slows to
@@ -617,6 +694,12 @@ private:
     std::vector<float> history;
     int historySize = 0, historyWrite = 0;
 
+    std::vector<float> longHist, rtBuf;
+    int   longSize = 0, longWrite = 0;
+    int   rtLen = 0, rtPos = 0, rtTail = 0, rtFade = 0, rtFadeLeft = 0;
+    bool  rtActive = false, rtStarting = false;
+    float rtCarry = 0.0f, rtLast = 0.0f;
+
     std::vector<float> freezeBuf;
     int  freezeLen = 0, freezePos = 0;
     bool frozen = false;
@@ -725,6 +808,7 @@ private:
 
     // MIDI-triggered state
     bool midiFreezeHeld = false;
+    bool midiRetrigHeld = false;
 
     int scopeDecim = 0;
     float levelFollower = 0.0f;
