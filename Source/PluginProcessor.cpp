@@ -162,6 +162,8 @@ GlitchGirlAudioProcessor::createParameterLayout()
         juce::ParameterID { retrigRoll, 2 }, "RETRIG ROLL RATE", retrigRollNames(), 0));
     layout.add (std::make_unique<FloatParam> (
         juce::ParameterID { retrigCurve, 2 }, "RETRIG CHANCE CURVE", unit, 0.0f, pct()));
+    layout.add (std::make_unique<BoolParam> (
+        juce::ParameterID { retrigSnap, 2 }, "RETRIG GRID SNAP", false));
 
     return layout;
 }
@@ -300,7 +302,7 @@ void GlitchGirlAudioProcessor::setCurrentProgram (int index)
         formA, formB, speedA, speedB, formOffset, wetDry, bypass,
         lLarge, rLarge, lMid, rMid, lMicro, rMicro,
         lDice, rDice, lSlice, rSlice, clicks,
-        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff, limiter, retrig, retrigLen, retrigBack, retrigChance, retrigRoll, retrigCurve
+        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff, limiter, retrig, retrigLen, retrigBack, retrigChance, retrigRoll, retrigCurve, retrigSnap
     };
 
     for (auto* id : allIDs)
@@ -325,7 +327,7 @@ void GlitchGirlAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     outLimiter.prepare (sr);
 
     clockCounter = 0;
-    rtWasBusy = rtAutoBurst = false; rtRestRemain = 0; rtRollPhase = 0; rtRollOpen = true;
+    rtWasBusy = rtAutoBurst = false; rtRestRemain = 0; rtRollPhase = 0; rtRollOpen = true; rtQuantHold = false; rtLastStep = -1;
     clockPeriod  = juce::jmax (16, (int) (sr / 12.0));
 
     smoothedMix .reset (sr, 0.02);
@@ -451,11 +453,25 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     // Retrig loops a number of sixteenth-note steps, so it needs a tempo: the host's,
     // or 120 BPM when there isn't one.
-    double hostBpm = 120.0;
+    double hostBpm = 120.0, hostPpq = 0.0;
+    bool   hasPpq  = false;
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
+        {
             if (auto b = pos->getBpm())
                 hostBpm = juce::jlimit (40.0, 300.0, *b);
+            if (auto q = pos->getPpqPosition())
+            {
+                hostPpq = *q;
+                hasPpq  = pos->getIsPlaying();
+            }
+        }
+
+    // GRID SNAP: retrig starts on the host's next sixteenth-note step instead of the
+    // instant it is triggered, so the loop it grabs and plays lines up with the beat.
+    // Needs the host to be playing and to report its position.
+    const bool snapOn = (param (GGParam::retrigSnap) > 0.5f) && hasPpq;
+    if (! snapOn) rtLastStep = -1;
 
     const int rtStepSamples = (int) (sampleRate * 60.0 / hostBpm / 4.0);
     const int rtSteps       = 1 + juce::jlimit (0, 15, (int) param (GGParam::retrigLen));
@@ -466,8 +482,18 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                          1.0f + 2.0f * param (GGParam::retrigCurve));
     static const int kRollBeats[] = { 0, 1, 2, 4 };
     const int rollInterval = kRollBeats[juce::jlimit (0, 3, (int) param (GGParam::retrigRoll))] * 4 * rtStepSamples;
-    chanL.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
-    chanR.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
+    if (! snapOn)
+    {
+        rtQuantHold = false;
+        chanL.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
+        chanR.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
+    }
+    else if (! retrigOn && rtQuantHold)
+    {
+        rtQuantHold = false;
+        chanL.setRetrig (false, rtStepSamples, rtSteps, rtBack);
+        chanR.setRetrig (false, rtStepSamples, rtSteps, rtBack);
+    }
 
     uint32_t hits = uiGlitchHits.load();
 
@@ -546,6 +572,22 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         if (rollInterval <= 0) rtRollOpen = true;
         else if (++rtRollPhase >= rollInterval) { rtRollPhase = 0; rtRollOpen = true; }
 
+        // Host step grid (sixteenths), for GRID SNAP.
+        bool stepBoundary = false;
+        if (snapOn)
+        {
+            const double sp = hostPpq * 4.0 + (double) n * (hostBpm / 60.0 * 4.0 / sampleRate);
+            const long long idx = (long long) std::floor (sp);
+            if (idx != rtLastStep) { stepBoundary = (rtLastStep >= 0); rtLastStep = idx; }
+
+            if (stepBoundary && retrigOn && ! rtQuantHold)
+            {
+                rtQuantHold = true;
+                chanL.setRetrig (true, rtStepSamples, rtSteps, rtBack);
+                chanR.setRetrig (true, rtStepSamples, rtSteps, rtBack);
+            }
+        }
+
         bool tick = false;
         if (--clockCounter <= 0)
         {
@@ -567,11 +609,14 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             if (chanL.onTick (diceL, sliceL, clockPeriod, clicksOn, 0.30f)) ++hits;
             if (right != nullptr)
                 if (chanR.onTick (diceR, sliceR, clockPeriod, clicksOn, 0.30f)) ++hits;
+        }
 
-            // Random retrig: both sides grab the same loop at the same moment, then
-            // let go after a few passes.
+        // Random retrig: both sides grab the same loop at the same moment, then let go
+        // after a few passes. With GRID SNAP it rolls on the host's step grid.
+        if (snapOn ? stepBoundary : tick)
+        {
             const bool rolling = rtRollOpen;
-            rtRollOpen = false;     // one roll per window, taken at the first tick inside it
+            rtRollOpen = false;     // one roll per window, taken at the first roll point inside it
 
             if (rolling && retrigChance > 0.0f && rtRestRemain <= 0 && ! chanL.retrigBusy()
                 && rtRng.nextFloat() < retrigChance)

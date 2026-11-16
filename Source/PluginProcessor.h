@@ -54,6 +54,7 @@ namespace GGParam
     static constexpr const char* retrigChance = "retrig_chance";
     static constexpr const char* retrigRoll   = "retrig_roll_rate";
     static constexpr const char* retrigCurve  = "retrig_chance_curve";
+    static constexpr const char* retrigSnap   = "retrig_grid_snap";
 }
 
 //==============================================================================
@@ -842,7 +843,8 @@ private:
     juce::Random rtRng;
     bool rtWasBusy = false, rtAutoBurst = false;
     int  rtRestRemain = 0, rtRollPhase = 0;
-    bool rtRollOpen = true;
+    bool rtRollOpen = true, rtQuantHold = false;
+    long long rtLastStep = -1;
 
     int scopeDecim = 0;
     float levelFollower = 0.0f;
