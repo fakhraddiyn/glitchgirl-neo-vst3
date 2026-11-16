@@ -129,6 +129,8 @@ GlitchGirlAudioProcessor::createParameterLayout()
             if (ms == 0) return juce::String ("OFF");
             return juce::String (v > 0.0f ? "R " : "L ") + juce::String (ms) + " ms back";
         })));
+    layout.add (std::make_unique<BoolParam> (
+        juce::ParameterID { limiter, 2 }, "OUTPUT LIMITER", false));
 
     return layout;
 }
@@ -267,7 +269,7 @@ void GlitchGirlAudioProcessor::setCurrentProgram (int index)
         formA, formB, speedA, speedB, formOffset, wetDry, bypass,
         lLarge, rLarge, lMid, rMid, lMicro, rMicro,
         lDice, rDice, lSlice, rSlice, clicks,
-        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff
+        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff, limiter
     };
 
     for (auto* id : allIDs)
@@ -289,6 +291,7 @@ void GlitchGirlAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     chanL.prepare (sr);
     chanR.prepare (sr);
     detector.prepare (sr);
+    outLimiter.prepare (sr);
 
     clockCounter = 0;
     clockPeriod  = juce::jmax (16, (int) (sr / 12.0));
@@ -356,6 +359,9 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     formOscA.setRateHz (spA);
     formOscB.setRateHz (spB);
+
+    const bool  limitOn = param (GGParam::limiter) > 0.5f;
+    if (! limitOn) outLimiter.reset();
 
     const int   trigSrc = juce::jlimit (0, (int) tsNumSources - 1, (int) param (GGParam::trigSource));
     const float hitRatio = 1.15f + param (GGParam::trigThresh) * 2.5f;
@@ -509,8 +515,18 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             right[n] = outR;
         }
 
+        // ---- output safety -------------------------------------------------
+        if (limitOn)
+        {
+            float l = left[n];
+            float r = (right != nullptr ? right[n] : l);
+            outLimiter.process (l, r);
+            left[n] = l;
+            if (right != nullptr) right[n] = r;
+        }
+
         // ---- UI telemetry --------------------------------------------------
-        const float mono = 0.5f * (outL + outR);
+        const float mono = 0.5f * (left[n] + (right != nullptr ? right[n] : left[n]));
         const float rect = std::abs (mono);
         levelFollower += (rect - levelFollower) * (rect > levelFollower ? 0.25f : 0.0025f);
 

@@ -47,6 +47,7 @@ namespace GGParam
     static constexpr const char* trigThresh = "trigger_threshold";
     static constexpr const char* sliceSoft  = "slice_edge_softness";
     static constexpr const char* stereoOff  = "stereo_buffer_offset";
+    static constexpr const char* limiter    = "output_limiter";
 }
 
 //==============================================================================
@@ -187,6 +188,51 @@ private:
     float fast = 0.0f, slow = 0.0f;
     int   holdoffLen = 1, holdoff = 0;
     bool  armed = true;
+};
+
+//==============================================================================
+// Output safety: a zero-latency limiter followed by a soft clipper, held at
+// -0.5 dBFS. Below that it does nothing at all - the signal passes untouched.
+// The limiter pulls the gain down fast when a peak crosses the ceiling and lets
+// it back up over ~60 ms; the clipper rounds off whatever slips through in the
+// first fraction of a millisecond. No lookahead, so no latency to report.
+//==============================================================================
+class OutputLimiter
+{
+public:
+    void prepare (double sr)
+    {
+        attack  = (float) (1.0 - std::exp (-1.0 / (0.0002 * sr)));
+        release = (float) (1.0 - std::exp (-1.0 / (0.060  * sr)));
+        reset();
+    }
+
+    void reset() noexcept { gain = 1.0f; }
+
+    inline void process (float& l, float& r) noexcept
+    {
+        const float peak   = juce::jmax (std::abs (l), std::abs (r));
+        const float target = (peak > ceiling ? ceiling / peak : 1.0f);
+        gain += (target - gain) * (target < gain ? attack : release);
+
+        l = clip (l * gain);
+        r = clip (r * gain);
+    }
+
+private:
+    static constexpr float ceiling = 0.944f;           // -0.5 dBFS
+    static constexpr float knee    = ceiling * 0.9f;   // the clipper only acts above this
+
+    static inline float clip (float x) noexcept
+    {
+        const float a = std::abs (x);
+        if (a <= knee) return x;
+
+        const float y = knee + (ceiling - knee) * std::tanh ((a - knee) / (ceiling - knee));
+        return x < 0.0f ? -y : y;
+    }
+
+    float attack = 0.2f, release = 0.0003f, gain = 1.0f;
 };
 
 //==============================================================================
@@ -670,6 +716,7 @@ private:
 
     GlitchForm    formOscA, formOscB;
     TransientDetector detector;
+    OutputLimiter     outLimiter;
     GlitchChannel chanL, chanR;
 
     double sampleRate = 44100.0;
