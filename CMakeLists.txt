@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(GlitchGirlNEO VERSION 2.0.0 LANGUAGES C CXX)
+project(GlitchGirlNEO VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -15,19 +15,19 @@ add_subdirectory(JUCE)
 juce_add_plugin(GlitchGirlNEO
     COMPANY_NAME            "Darkware"
     PLUGIN_MANUFACTURER_CODE Dkwr
-    PLUGIN_CODE             Ggn2
+    PLUGIN_CODE             Ggx1
     FORMATS                 VST3 AU Standalone
-    PRODUCT_NAME            "GlitchGirl NEO"
+    PRODUCT_NAME            "GlitchGirl Neo X"
     DESCRIPTION             "Glitch / stutter / delay destruction unit"
     IS_SYNTH                FALSE
-    NEEDS_MIDI_INPUT        FALSE
+    NEEDS_MIDI_INPUT        TRUE
     NEEDS_MIDI_OUTPUT       FALSE
     IS_MIDI_EFFECT          FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     VST3_CATEGORIES         "Fx" "Distortion" "Delay"
     AU_MAIN_TYPE            kAudioUnitType_Effect
-    BUNDLE_ID               net.jackdark.darkware.glitchgirlneo)
+    BUNDLE_ID               net.jackdark.darkware.glitchgirlneox)
 
 juce_generate_juce_header(GlitchGirlNEO)
 
@@ -39,6 +39,7 @@ target_compile_definitions(GlitchGirlNEO PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
+    JUCE_VST3_EMULATE_MIDI_CC_WITH_PARAMETERS=0
     JUCE_DISPLAY_SPLASH_SCREEN=0
     JUCE_REPORT_APP_USAGE=0)
 

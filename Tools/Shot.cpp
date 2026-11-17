@@ -29,6 +29,12 @@ int main (int argc, char** argv)
     if (ed == nullptr) { std::cerr << "no editor" << std::endl; return 1; }
 
     ed->setSize (432 * scale, 532 * scale);
+    if (argc > 11 && juce::String (argv[11]) == "neo")
+    {
+        ed->demoSetStrip (true);
+        ed->setSize (432 * scale, (532 + GGNeoStripH) * scale);
+    }
+    if (std::getenv ("GG_DBG")) ed->demoDump();
     if (artOnly) ed->demoSetArtOnly (true);
     if (argc > 10 && juce::String (argv[10]) == "egg") ed->demoSetEasterEgg (true);
 

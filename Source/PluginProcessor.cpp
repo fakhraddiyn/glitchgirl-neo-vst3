@@ -17,6 +17,35 @@ namespace
         return a;
     }
 
+    juce::StringArray triggerSourceNames()
+    {
+        return { "CLOCK", "TRANSIENT", "BOTH" };
+    }
+
+    juce::StringArray bufferModeNames()
+    {
+        return { "FORWARD", "REVERSE", "PING-PONG", "TAPE-STOP" };
+    }
+
+    juce::StringArray retrigRollNames()
+    {
+        return { "EVERY TICK", "EVERY BEAT", "EVERY 2 BEATS", "EVERY BAR" };
+    }
+
+    juce::StringArray retrigLengthNames()
+    {
+        juce::StringArray a;
+        for (int i = 1; i <= 16; ++i) a.add (juce::String (i) + (i == 1 ? " STEP" : " STEPS"));
+        return a;
+    }
+
+    juce::StringArray retrigLookBackNames()
+    {
+        juce::StringArray a;
+        for (int i = 0; i <= 48; ++i) a.add (i == 0 ? juce::String ("NOW") : juce::String (i) + " STEPS BACK");
+        return a;
+    }
+
     juce::AudioParameterFloatAttributes pct()
     {
         return juce::AudioParameterFloatAttributes()
@@ -102,6 +131,39 @@ GlitchGirlAudioProcessor::createParameterLayout()
         juce::ParameterID { division, 1 }, "SYNC DIVISION", divisionNames(), 6));  // 1/16
     layout.add (std::make_unique<BoolParam> (
         juce::ParameterID { freeze, 1 }, "FREEZE HOLD", false));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { bufferMode, 2 }, "BUFFER PLAYBACK MODE", bufferModeNames(), 0));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { trigSource, 2 }, "TRIGGER SOURCE", triggerSourceNames(), 0));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { trigThresh, 2 }, "TRIGGER THRESHOLD", unit, 0.5f, pct()));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { sliceSoft, 2 }, "SLICE EDGE SOFTNESS", unit, 0.0f, pct()));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { stereoOff, 2 }, "STEREO BUFFER OFFSET",
+        juce::NormalisableRange<float> { -1.0f, 1.0f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int)
+        {
+            const int ms = juce::roundToInt (std::abs (v) * 150.0f);
+            if (ms == 0) return juce::String ("OFF");
+            return juce::String (v > 0.0f ? "R " : "L ") + juce::String (ms) + " ms back";
+        })));
+    layout.add (std::make_unique<BoolParam> (
+        juce::ParameterID { limiter, 2 }, "OUTPUT LIMITER", false));
+    layout.add (std::make_unique<BoolParam> (
+        juce::ParameterID { retrig, 2 }, "RETRIG HOLD", false));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { retrigLen, 2 }, "RETRIG LOOP LENGTH", retrigLengthNames(), 3));   // 4 steps
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { retrigBack, 2 }, "RETRIG LOOK-BACK", retrigLookBackNames(), 0));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { retrigChance, 2 }, "RETRIG CHANCE", unit, 0.0f, pct()));
+    layout.add (std::make_unique<ChoiceParam> (
+        juce::ParameterID { retrigRoll, 2 }, "RETRIG ROLL RATE", retrigRollNames(), 0));
+    layout.add (std::make_unique<FloatParam> (
+        juce::ParameterID { retrigCurve, 2 }, "RETRIG CHANCE CURVE", unit, 0.0f, pct()));
+    layout.add (std::make_unique<BoolParam> (
+        juce::ParameterID { retrigSnap, 2 }, "RETRIG GRID SNAP", false));
 
     return layout;
 }
@@ -209,7 +271,161 @@ void GlitchGirlAudioProcessor::buildPresets()
             { lLarge, 1.0f }, { rLarge, 1.0f }, { lMid, 1.0f }, { rMid, 1.0f },
             { lMicro, 1.0f }, { rMicro, 1.0f },
             { lDice, 0.85f }, { rDice, 0.85f }, { lSlice, 0.85f }, { rSlice, 0.85f },
-            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.65f } })
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.65f } }),
+
+        // ---- Extended presets (GlitchGirl NEO X): these use the new controls ------
+        P ("STUTTERING STANLEY", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.30f },
+            { formOffset, 0.40f },
+            { lLarge, 0.30f }, { rLarge, 0.30f }, { lMid, 0.25f }, { rMid, 0.25f },
+            { lMicro, 0.10f }, { rMicro, 0.10f },
+            { lDice, 0.10f }, { rDice, 0.10f }, { lSlice, 0.20f }, { rSlice, 0.20f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { retrigChance, 0.45f }, { retrigLen, 1.0f / 15.0f }, { retrigRoll, 1.0f / 3.0f },
+            { retrigCurve, 0.30f }, { retrigSnap, 1.0f } }),
+
+        P ("TAPPED AND TUCKED", {
+            { formA, 0.6f }, { formB, 0.0f }, { speedA, 0.10f }, { speedB, 0.20f },
+            { formOffset, 0.30f },
+            { lLarge, 0.20f }, { rLarge, 0.20f }, { lMid, 0.15f }, { rMid, 0.15f },
+            { lMicro, 0.05f }, { rMicro, 0.05f },
+            { lDice, 0.05f }, { rDice, 0.05f }, { lSlice, 0.50f }, { rSlice, 0.50f },
+            { clicks, 0.0f }, { wetDry, 0.90f }, { volume, 0.80f },
+            { bufferMode, 1.0f }, { trigSource, 0.5f }, { trigThresh, 0.55f } }),
+
+        P ("THAI PING PONG SHOW", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.25f },
+            { formOffset, 0.50f },
+            { lLarge, 0.35f }, { rLarge, 0.35f }, { lMid, 0.40f }, { rMid, 0.40f },
+            { lMicro, 0.10f }, { rMicro, 0.10f },
+            { lDice, 0.12f }, { rDice, 0.12f }, { lSlice, 0.45f }, { rSlice, 0.45f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 2.0f / 3.0f }, { stereoOff, 0.75f }, { sliceSoft, 0.35f },
+            { retrigChance, 0.25f }, { retrigRoll, 1.0f }, { retrigLen, 3.0f / 15.0f } }),
+
+        P ("BACKWARDS BOUNCER", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.35f },
+            { formOffset, 0.45f },
+            { lLarge, 0.25f }, { rLarge, 0.25f }, { lMid, 0.30f }, { rMid, 0.30f },
+            { lMicro, 0.20f }, { rMicro, 0.20f },
+            { lDice, 0.10f }, { rDice, 0.10f }, { lSlice, 0.60f }, { rSlice, 0.60f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 1.0f / 3.0f }, { trigSource, 1.0f }, { trigThresh, 0.40f },
+            { retrigChance, 0.30f }, { retrigRoll, 2.0f / 3.0f }, { retrigBack, 4.0f / 48.0f },
+            { retrigLen, 3.0f / 15.0f } }),
+
+        P ("WIDE ASS", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.30f },
+            { formOffset, 0.50f },
+            { lLarge, 0.50f }, { rLarge, 0.50f }, { lMid, 0.50f }, { rMid, 0.50f },
+            { lMicro, 0.30f }, { rMicro, 0.30f },
+            { lDice, 0.15f }, { rDice, 0.15f }, { lSlice, 0.30f }, { rSlice, 0.30f },
+            { clicks, 1.0f }, { wetDry, 0.85f }, { volume, 0.75f },
+            { stereoOff, 0.10f }, { sliceSoft, 0.60f }, { limiter, 1.0f } }),
+
+        P ("EXTENDED MAG", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.15f }, { speedB, 0.35f },
+            { formOffset, 0.50f },
+            { lLarge, 0.50f }, { rLarge, 0.50f }, { lMid, 0.45f }, { rMid, 0.45f },
+            { lMicro, 0.20f }, { rMicro, 0.20f },
+            { lDice, 0.15f }, { rDice, 0.15f }, { lSlice, 0.40f }, { rSlice, 0.40f },
+            { clicks, 1.0f }, { wetDry, 0.90f }, { volume, 0.75f },
+            { bufferMode, 2.0f / 3.0f }, { trigSource, 1.0f }, { trigThresh, 0.50f },
+            { stereoOff, 0.65f }, { sliceSoft, 0.20f }, { limiter, 1.0f },
+            { retrigChance, 0.50f }, { retrigCurve, 0.50f }, { retrigRoll, 1.0f / 3.0f },
+            { retrigSnap, 1.0f }, { retrigLen, 7.0f / 15.0f }, { retrigBack, 8.0f / 48.0f } }),
+
+        // ---- a mix of the old controls and the new ----------------------------------
+        P ("BLUE BALLS BUFFER", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.25f }, { formOffset, 0.40f },
+            { lLarge, 0.30f }, { rLarge, 0.30f }, { lMid, 0.20f }, { rMid, 0.20f }, { lMicro, 0.05f }, { rMicro, 0.05f },
+            { lDice, 0.05f }, { rDice, 0.05f }, { lSlice, 0.15f }, { rSlice, 0.15f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { retrigChance, 0.50f }, { retrigLen, 7.0f / 15.0f }, { retrigRoll, 1.0f },
+            { retrigCurve, 0.60f }, { retrigSnap, 1.0f } }),
+
+        P ("PREMATURE EJECT", {
+            { formA, 0.6f }, { formB, 0.0f }, { speedA, 0.10f }, { speedB, 0.30f }, { formOffset, 0.30f },
+            { lLarge, 0.15f }, { rLarge, 0.15f }, { lMid, 0.10f }, { rMid, 0.10f }, { lMicro, 0.05f }, { rMicro, 0.05f },
+            { lDice, 0.10f }, { rDice, 0.10f }, { lSlice, 0.70f }, { rSlice, 0.70f },
+            { clicks, 0.0f }, { wetDry, 0.90f }, { volume, 0.80f },
+            { bufferMode, 1.0f }, { trigSource, 0.5f }, { trigThresh, 0.35f } }),
+
+        P ("TWERK TEAM SIX", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.30f }, { formOffset, 0.50f },
+            { lLarge, 0.25f }, { rLarge, 0.25f }, { lMid, 0.45f }, { rMid, 0.45f }, { lMicro, 0.25f }, { rMicro, 0.25f },
+            { lDice, 0.20f }, { rDice, 0.20f }, { lSlice, 0.35f }, { rSlice, 0.35f },
+            { clicks, 1.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 2.0f / 3.0f }, { stereoOff, 0.85f },
+            { retrigChance, 0.60f }, { retrigLen, 0.0f }, { retrigRoll, 1.0f / 3.0f },
+            { retrigCurve, 0.20f }, { retrigSnap, 1.0f } }),
+
+        P ("SPANK THE MONKEY", {
+            { formA, 0.8f }, { formB, 0.6f }, { speedA, 0.50f }, { speedB, 0.55f }, { formOffset, 0.60f },
+            { lLarge, 0.20f }, { rLarge, 0.20f }, { lMid, 0.30f }, { rMid, 0.30f }, { lMicro, 0.50f }, { rMicro, 0.50f },
+            { lDice, 0.30f }, { rDice, 0.30f }, { lSlice, 0.80f }, { rSlice, 0.80f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.70f },
+            { trigSource, 1.0f }, { trigThresh, 0.60f }, { limiter, 1.0f } }),
+
+        P ("DIRTY SANCHEZ DELAY", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.20f }, { formOffset, 0.50f },
+            { lLarge, 0.90f }, { rLarge, 0.85f }, { lMid, 0.80f }, { rMid, 0.75f }, { lMicro, 0.30f }, { rMicro, 0.30f },
+            { lDice, 0.10f }, { rDice, 0.10f }, { lSlice, 0.15f }, { rSlice, 0.15f },
+            { clicks, 0.0f }, { wetDry, 0.80f }, { volume, 0.70f },
+            { stereoOff, 0.80f }, { limiter, 1.0f } }),
+
+        P ("NIPPLE CLAMP CLICKS", {
+            { formA, 0.2f }, { formB, 0.0f }, { speedA, 0.60f }, { speedB, 0.50f }, { formOffset, 0.50f },
+            { lLarge, 0.10f }, { rLarge, 0.10f }, { lMid, 0.20f }, { rMid, 0.20f }, { lMicro, 0.80f }, { rMicro, 0.80f },
+            { lDice, 0.60f }, { rDice, 0.60f }, { lSlice, 0.30f }, { rSlice, 0.30f },
+            { clicks, 1.0f }, { wetDry, 0.90f }, { volume, 0.70f } }),
+
+        P ("BACKDOOR BOUNCE", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.30f }, { formOffset, 0.45f },
+            { lLarge, 0.20f }, { rLarge, 0.20f }, { lMid, 0.35f }, { rMid, 0.35f }, { lMicro, 0.15f }, { rMicro, 0.15f },
+            { lDice, 0.15f }, { rDice, 0.15f }, { lSlice, 0.50f }, { rSlice, 0.50f },
+            { clicks, 0.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 1.0f / 3.0f }, { stereoOff, 0.65f },
+            { retrigChance, 0.40f }, { retrigLen, 1.0f / 15.0f }, { retrigRoll, 1.0f / 3.0f }, { retrigSnap, 1.0f } }),
+
+        P ("LEATHER AND LASERS", {
+            { formA, 0.0f }, { formB, 0.8f }, { speedA, 0.80f }, { speedB, 0.70f }, { formOffset, 0.55f },
+            { lLarge, 0.20f }, { rLarge, 0.20f }, { lMid, 0.40f }, { rMid, 0.40f }, { lMicro, 0.70f }, { rMicro, 0.70f },
+            { lDice, 0.25f }, { rDice, 0.25f }, { lSlice, 0.40f }, { rSlice, 0.40f },
+            { clicks, 0.0f }, { wetDry, 0.95f }, { volume, 0.70f },
+            { trigSource, 1.0f }, { trigThresh, 0.45f }, { sliceSoft, 0.15f } }),
+
+        P ("BOUNCY CASTLE OF SIN", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.10f }, { speedB, 0.35f }, { formOffset, 0.50f },
+            { lLarge, 0.40f }, { rLarge, 0.40f }, { lMid, 0.50f }, { rMid, 0.50f }, { lMicro, 0.20f }, { rMicro, 0.20f },
+            { lDice, 0.20f }, { rDice, 0.20f }, { lSlice, 0.60f }, { rSlice, 0.60f },
+            { clicks, 1.0f }, { wetDry, 0.85f }, { volume, 0.80f },
+            { bufferMode, 2.0f / 3.0f }, { stereoOff, 0.15f }, { sliceSoft, 0.50f },
+            { retrigChance, 0.35f }, { retrigLen, 0.0f }, { retrigCurve, 0.50f } }),
+
+        P ("I LIKE IT WET AND SLOW", {
+            { formA, 0.6f }, { formB, 0.0f }, { speedA, 0.05f }, { speedB, 0.10f }, { formOffset, 0.50f },
+            { lLarge, 0.70f }, { rLarge, 0.70f }, { lMid, 0.50f }, { rMid, 0.50f }, { lMicro, 0.10f }, { rMicro, 0.10f },
+            { lDice, 0.05f }, { rDice, 0.05f }, { lSlice, 0.20f }, { rSlice, 0.20f },
+            { clicks, 0.0f }, { wetDry, 0.70f }, { volume, 0.80f },
+            { bufferMode, 1.0f / 3.0f }, { sliceSoft, 1.0f }, { stereoOff, 0.75f },
+            { retrigChance, 0.20f }, { retrigLen, 3.0f / 15.0f }, { retrigRoll, 1.0f }, { retrigCurve, 0.80f } }),
+
+        P ("SAFE WORD IS SINE WAVE", {
+            { formA, 1.0f }, { formB, 0.4f }, { speedA, 0.70f }, { speedB, 0.80f }, { formOffset, 0.70f },
+            { lLarge, 0.80f }, { rLarge, 0.80f }, { lMid, 0.80f }, { rMid, 0.80f }, { lMicro, 0.80f }, { rMicro, 0.80f },
+            { lDice, 0.50f }, { rDice, 0.50f }, { lSlice, 0.70f }, { rSlice, 0.70f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.70f },
+            { trigSource, 1.0f }, { trigThresh, 0.50f }, { limiter, 1.0f } }),
+
+        P ("ORGY OF ECHOES", {
+            { formA, 0.6f }, { formB, 0.2f }, { speedA, 0.15f }, { speedB, 0.40f }, { formOffset, 0.50f },
+            { lLarge, 1.0f }, { rLarge, 1.0f }, { lMid, 1.0f }, { rMid, 1.0f }, { lMicro, 0.60f }, { rMicro, 0.60f },
+            { lDice, 0.40f }, { rDice, 0.40f }, { lSlice, 0.50f }, { rSlice, 0.50f },
+            { clicks, 1.0f }, { wetDry, 1.0f }, { volume, 0.65f },
+            { bufferMode, 2.0f / 3.0f }, { stereoOff, 0.90f }, { trigSource, 1.0f }, { limiter, 1.0f },
+            { retrigChance, 0.50f }, { retrigLen, 3.0f / 15.0f }, { retrigRoll, 1.0f / 3.0f },
+            { retrigCurve, 0.30f }, { retrigSnap, 1.0f } })
     };
 }
 
@@ -240,7 +456,7 @@ void GlitchGirlAudioProcessor::setCurrentProgram (int index)
         formA, formB, speedA, speedB, formOffset, wetDry, bypass,
         lLarge, rLarge, lMid, rMid, lMicro, rMicro,
         lDice, rDice, lSlice, rSlice, clicks,
-        volume, mute, tempoSync, division, freeze
+        volume, mute, tempoSync, division, freeze, bufferMode, trigSource, trigThresh, sliceSoft, stereoOff, limiter, retrig, retrigLen, retrigBack, retrigChance, retrigRoll, retrigCurve, retrigSnap
     };
 
     for (auto* id : allIDs)
@@ -261,8 +477,11 @@ void GlitchGirlAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     formOscB.prepare (sr);
     chanL.prepare (sr);
     chanR.prepare (sr);
+    detector.prepare (sr);
+    outLimiter.prepare (sr);
 
     clockCounter = 0;
+    rtWasBusy = rtAutoBurst = false; rtRestRemain = 0; rtRollPhase = 0; rtRollOpen = true; rtQuantHold = false; rtLastStep = -1;
     clockPeriod  = juce::jmax (16, (int) (sr / 12.0));
 
     smoothedMix .reset (sr, 0.02);
@@ -329,8 +548,27 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     formOscA.setRateHz (spA);
     formOscB.setRateHz (spB);
 
+    const bool  limitOn = param (GGParam::limiter) > 0.5f;
+    if (! limitOn) outLimiter.reset();
+
+    const int   trigSrc = juce::jlimit (0, (int) tsNumSources - 1, (int) param (GGParam::trigSource));
+    const float hitRatio = 1.15f + param (GGParam::trigThresh) * 2.5f;
+
+    const int bMode = juce::jlimit (0, (int) bmNumModes - 1, (int) param (GGParam::bufferMode));
+    chanL.setBufferMode (bMode);
+    chanR.setBufferMode (bMode);
+    chanL.setSliceSoftness (param (GGParam::sliceSoft));
+    chanR.setSliceSoftness (param (GGParam::sliceSoft));
+
+    // Stereo buffer offset: the chosen side takes its slices and freeze loop from
+    // that much further back in time (up to 150 ms), the other side stays put.
+    const float stereoOffset = param (GGParam::stereoOff);
+    const int   maxOffset    = (int) (sampleRate * 0.150);
+    chanL.setBufferOffset ((int) (juce::jmax (0.0f, -stereoOffset) * (float) maxOffset));
+    chanR.setBufferOffset ((int) (juce::jmax (0.0f,  stereoOffset) * (float) maxOffset));
+
     // ---- MIDI triggering ---------------------------------------------------
-    // C = dice hit, D = slice hit, E = freeze while held (any octave).
+    // C = dice hit, D = slice hit, E = freeze while held, F = retrig loop while held (any octave).
     bool midiDice = false, midiSlice = false;
 
     for (const auto meta : midiMessages)
@@ -344,6 +582,7 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                 case 0: midiDice  = true; break;
                 case 2: midiSlice = true; break;
                 case 4: midiFreezeHeld = true; break;
+                case 5: midiRetrigHeld = true; break;
                 default: break;
             }
         }
@@ -351,15 +590,64 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         {
             midiFreezeHeld = false;
         }
+        else if (m.isNoteOff() && (m.getNoteNumber() % 12) == 5)
+        {
+            midiRetrigHeld = false;
+        }
         else if (m.isAllNotesOff() || m.isAllSoundOff())
         {
             midiFreezeHeld = false;
+            midiRetrigHeld = false;
         }
     }
 
     const bool freezeOn = (param (GGParam::freeze) > 0.5f) || midiFreezeHeld;
     chanL.setFreeze (freezeOn);
     chanR.setFreeze (freezeOn);
+
+    // Retrig loops a number of sixteenth-note steps, so it needs a tempo: the host's,
+    // or 120 BPM when there isn't one.
+    double hostBpm = 120.0, hostPpq = 0.0;
+    bool   hasPpq  = false;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto b = pos->getBpm())
+                hostBpm = juce::jlimit (40.0, 300.0, *b);
+            if (auto q = pos->getPpqPosition())
+            {
+                hostPpq = *q;
+                hasPpq  = pos->getIsPlaying();
+            }
+        }
+
+    // GRID SNAP: retrig starts on the host's next sixteenth-note step instead of the
+    // instant it is triggered, so the loop it grabs and plays lines up with the beat.
+    // Needs the host to be playing and to report its position.
+    const bool snapOn = (param (GGParam::retrigSnap) > 0.5f) && hasPpq;
+    if (! snapOn) rtLastStep = -1;
+
+    const int rtStepSamples = (int) (sampleRate * 60.0 / hostBpm / 4.0);
+    const int rtSteps       = 1 + juce::jlimit (0, 15, (int) param (GGParam::retrigLen));
+    const int rtBack        = juce::jlimit (0, 48, (int) param (GGParam::retrigBack));
+    const bool retrigOn     = (param (GGParam::retrig) > 0.5f) || midiRetrigHeld;
+    // CURVE bends the chance knob so the low end gets rarer: 0 = straight, 100% = cubed.
+    const float retrigChance = std::pow (param (GGParam::retrigChance),
+                                         1.0f + 2.0f * param (GGParam::retrigCurve));
+    static const int kRollBeats[] = { 0, 1, 2, 4 };
+    const int rollInterval = kRollBeats[juce::jlimit (0, 3, (int) param (GGParam::retrigRoll))] * 4 * rtStepSamples;
+    if (! snapOn)
+    {
+        rtQuantHold = false;
+        chanL.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
+        chanR.setRetrig (retrigOn, rtStepSamples, rtSteps, rtBack);
+    }
+    else if (! retrigOn && rtQuantHold)
+    {
+        rtQuantHold = false;
+        chanL.setRetrig (false, rtStepSamples, rtSteps, rtBack);
+        chanR.setRetrig (false, rtStepSamples, rtSteps, rtBack);
+    }
 
     uint32_t hits = uiGlitchHits.load();
 
@@ -419,11 +707,55 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             ? (int) syncedPeriod
             : juce::jmax (16, (int) (sampleRate / (3.0 + (double) lfoB * 37.0)));
 
+        // After a random retrig lets go there is a 50% chance it rests: no new random
+        // retrig for 4-16 steps, so it can't string together a lucky streak.
+        {
+            const bool busyNow = chanL.retrigBusy();
+            if (retrigOn) rtAutoBurst = false;
+            if (rtWasBusy && ! busyNow && rtAutoBurst)
+            {
+                rtAutoBurst = false;
+                if (rtRng.nextFloat() < 0.5f)
+                    rtRestRemain = (4 + rtRng.nextInt (13)) * rtStepSamples;
+            }
+            rtWasBusy = busyNow;
+            if (rtRestRemain > 0) --rtRestRemain;
+        }
+
+        // Roll windows: on the beat / bar grid, or every tick when ROLL RATE is EVERY TICK.
+        if (rollInterval <= 0) rtRollOpen = true;
+        else if (++rtRollPhase >= rollInterval) { rtRollPhase = 0; rtRollOpen = true; }
+
+        // Host step grid (sixteenths), for GRID SNAP.
+        bool stepBoundary = false;
+        if (snapOn)
+        {
+            const double sp = hostPpq * 4.0 + (double) n * (hostBpm / 60.0 * 4.0 / sampleRate);
+            const long long idx = (long long) std::floor (sp);
+            if (idx != rtLastStep) { stepBoundary = (rtLastStep >= 0); rtLastStep = idx; }
+
+            if (stepBoundary && retrigOn && ! rtQuantHold)
+            {
+                rtQuantHold = true;
+                chanL.setRetrig (true, rtStepSamples, rtSteps, rtBack);
+                chanR.setRetrig (true, rtStepSamples, rtSteps, rtBack);
+            }
+        }
+
         bool tick = false;
         if (--clockCounter <= 0)
         {
             clockCounter = clockPeriod;
-            tick = true;
+            tick = (trigSrc != tsTransient);
+        }
+
+        // Hits in the incoming audio can fire the same events as the clock.
+        if (trigSrc != tsClock)
+        {
+            const float lv = std::abs (left[n]);
+            const float rv = (right != nullptr ? std::abs (right[n]) : lv);
+            if (detector.process (juce::jmax (lv, rv), hitRatio))
+                tick = true;
         }
 
         if (tick)
@@ -431,6 +763,24 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             if (chanL.onTick (diceL, sliceL, clockPeriod, clicksOn, 0.30f)) ++hits;
             if (right != nullptr)
                 if (chanR.onTick (diceR, sliceR, clockPeriod, clicksOn, 0.30f)) ++hits;
+        }
+
+        // Random retrig: both sides grab the same loop at the same moment, then let go
+        // after a few passes. With GRID SNAP it rolls on the host's step grid.
+        if (snapOn ? stepBoundary : tick)
+        {
+            const bool rolling = rtRollOpen;
+            rtRollOpen = false;     // one roll per window, taken at the first roll point inside it
+
+            if (rolling && retrigChance > 0.0f && rtRestRemain <= 0 && ! chanL.retrigBusy()
+                && rtRng.nextFloat() < retrigChance)
+            {
+                const int reps = 2 + rtRng.nextInt (4);
+                chanL.autoRetrig (rtStepSamples, rtSteps, rtBack, reps);
+                if (right != nullptr) chanR.autoRetrig (rtStepSamples, rtSteps, rtBack, reps);
+                rtAutoBurst = true;
+                ++hits;
+            }
         }
 
         const float microMod = microBase * (1.0f + lfoB * 1.8f);
@@ -456,8 +806,18 @@ void GlitchGirlAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
             right[n] = outR;
         }
 
+        // ---- output safety -------------------------------------------------
+        if (limitOn)
+        {
+            float l = left[n];
+            float r = (right != nullptr ? right[n] : l);
+            outLimiter.process (l, r);
+            left[n] = l;
+            if (right != nullptr) right[n] = r;
+        }
+
         // ---- UI telemetry --------------------------------------------------
-        const float mono = 0.5f * (outL + outR);
+        const float mono = 0.5f * (left[n] + (right != nullptr ? right[n] : left[n]));
         const float rect = std::abs (mono);
         levelFollower += (rect - levelFollower) * (rect > levelFollower ? 0.25f : 0.0025f);
 

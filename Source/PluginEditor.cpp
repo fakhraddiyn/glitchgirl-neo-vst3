@@ -261,6 +261,100 @@ void GGScope::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+NeoStrip::NeoStrip (GlitchGirlAudioProcessor& p) : proc (p)
+{
+    knobGrey = loadPng (BinaryData::knob_grey_png, BinaryData::knob_grey_pngSize);
+    ledRed   = loadPng (BinaryData::led_red_png,   BinaryData::led_red_pngSize);
+    frameArt = loadPng (BinaryData::base_png,      BinaryData::base_pngSize);
+
+    // row 1: buffer, trigger and output
+    const float r1 = 46.0f, step1 = 68.0f, x1 = 46.0f;
+    addKnob   (GGParam::bufferMode,  "BUFFER PLAYBACK MODE", "BUFFER MODE",   x1 + step1 * 0, r1);
+    addKnob   (GGParam::trigSource,  "TRIGGER SOURCE",       "TRIGGER",       x1 + step1 * 1, r1);
+    addKnob   (GGParam::trigThresh,  "TRIGGER THRESHOLD",    "HIT LEVEL",     x1 + step1 * 2, r1);
+    addKnob   (GGParam::sliceSoft,   "SLICE EDGE SOFTNESS",  "EDGE SOFT",     x1 + step1 * 3, r1);
+    addKnob   (GGParam::stereoOff,   "STEREO BUFFER OFFSET", "STEREO OFFSET", x1 + step1 * 4, r1);
+    addSwitch (GGParam::limiter,     "OUTPUT LIMITER",       "LIMITER",       x1 + step1 * 5, r1);
+
+    // row 2: retrig
+    const float r2 = 106.0f, step2 = 58.67f, x2 = 40.0f;
+    addSwitch (GGParam::retrig,       "RETRIG HOLD",         "RETRIG",        x2 + step2 * 0, r2);
+    addKnob   (GGParam::retrigLen,    "RETRIG LOOP LENGTH",  "LENGTH",        x2 + step2 * 1, r2);
+    addKnob   (GGParam::retrigBack,   "RETRIG LOOK-BACK",    "LOOK BACK",     x2 + step2 * 2, r2);
+    addKnob   (GGParam::retrigChance, "RETRIG CHANCE",       "CHANCE",        x2 + step2 * 3, r2);
+    addKnob   (GGParam::retrigRoll,   "RETRIG ROLL RATE",    "ROLL RATE",     x2 + step2 * 4, r2);
+    addKnob   (GGParam::retrigCurve,  "RETRIG CHANCE CURVE", "CURVE",         x2 + step2 * 5, r2);
+    addSwitch (GGParam::retrigSnap,   "RETRIG GRID SNAP",    "GRID SNAP",     x2 + step2 * 6, r2);
+}
+
+FilmKnob* NeoStrip::addKnob (const char* id, const juce::String& name, const juce::String& label, float cx, float cy)
+{
+    auto k = std::make_unique<FilmKnob> (proc.apvts, id, name, knobGrey, 34, 32, 37);
+    auto* raw = k.get();
+    raw->setBounds ((int) (cx - 15.0f), (int) (cy - 14.0f), 30, 28);
+    raw->onHover = [this] (const juce::String& s) { status = s; repaint(); };
+    addAndMakeVisible (*raw);
+    knobs.push_back (std::move (k));
+    labels.push_back ({ label, cx, cy });
+    return raw;
+}
+
+FilmButton* NeoStrip::addSwitch (const char* id, const juce::String& name, const juce::String& label, float cx, float cy)
+{
+    auto b = std::make_unique<FilmButton> (proc.apvts, id, name, ledRed);
+    auto* raw = b.get();
+    raw->setBounds ((int) (cx - 15.0f), (int) (cy - 10.0f), 30, 21);
+    raw->onHover = [this] (const juce::String& s) { status = s; repaint(); };
+    addAndMakeVisible (*raw);
+    switches.push_back (std::move (b));
+    labels.push_back ({ label, cx, cy });
+    return raw;
+}
+
+void NeoStrip::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (12.0f, 0.0f).withTrimmedTop (2.0f).withTrimmedBottom (6.0f);
+
+    // dark inside, then the same bevelled frame as the main panel, cut from its artwork
+    g.fillAll (GGCol::ink);
+    if (frameArt.isValid())
+    {
+        const int B = 12, W = getWidth(), H = getHeight(), aw = frameArt.getWidth(), ah = frameArt.getHeight();
+        g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+        {   // top: the panel's top rows carry the title art, so mirror the clean bottom edge
+            juce::Graphics::ScopedSaveState ss (g);
+            g.addTransform (juce::AffineTransform::verticalFlip ((float) B));
+            g.drawImage (frameArt, 0, 0, W, B, 0, ah - B, aw, B, false);
+        }
+        g.drawImage (frameArt, 0, H - B, W, B,     0, ah - B, aw, B,      false);   // bottom (incl. corners)
+        g.drawImage (frameArt, 0, B, B, H - 2 * B, 0, 300, B, 20,         false);   // left
+        g.drawImage (frameArt, W - B, B, B, H - 2 * B, aw - B, 300, B, 20, false);  // right
+    }
+    r = r.reduced (4.0f, 0.0f);
+
+    // header
+    g.setFont (juce::Font (juce::FontOptions (9.5f).withStyle ("Bold")));
+    g.setColour (GGCol::accent);
+    g.drawText ("NEO X", juce::Rectangle<float> (r.getX() + 8.0f, r.getY() + 10.0f, 44.0f, 14.0f),
+                juce::Justification::centredLeft);
+    g.setColour (status.isEmpty() ? GGCol::dim : GGCol::accent2);
+    g.drawText (status.isEmpty() ? juce::String ("EXTENDED CONTROLS  -  HOVER A CONTROL") : status,
+                juce::Rectangle<float> (r.getX() + 50.0f, r.getY() + 10.0f, r.getWidth() - 58.0f, 14.0f),
+                juce::Justification::centredLeft);
+
+    // thin rule + section tag between the two rows
+    g.setColour (GGCol::accent.withAlpha (0.25f));
+    g.drawHorizontalLine (76, r.getX() + 8.0f, r.getRight() - 8.0f);
+
+    // labels sit under each control
+    g.setFont (juce::Font (juce::FontOptions (7.5f).withStyle ("Bold")));
+    g.setColour (GGCol::text.withAlpha (0.85f));
+    for (const auto& l : labels)
+        g.drawText (l.text, juce::Rectangle<float> (l.cx - 31.0f, l.cy + 15.0f, 62.0f, 11.0f),
+                    juce::Justification::centred);
+}
+
+//==============================================================================
 GlitchGirlAudioProcessorEditor::Content::Content (GlitchGirlAudioProcessor& p)
     : proc (p), scope (p)
 {
@@ -371,6 +465,15 @@ GlitchGirlAudioProcessorEditor::Content::Content (GlitchGirlAudioProcessor& p)
     artButton.setButtonText ("ART");
     artButton.onClick = [this] { setArtOnly (! artOnly); };
     addAndMakeVisible (artButton);
+
+    // the drawer tab for the NEO X strip, at the right end of the status line
+    neoTab.setButtonText ("NEO X +");
+    neoTab.setColour (juce::TextButton::buttonColourId,  GGCol::accent);
+    neoTab.setColour (juce::TextButton::textColourOffId, GGCol::text);
+    neoTab.setColour (juce::TextButton::textColourOnId,  GGCol::text);
+    neoTab.setTooltip ("SHOW / HIDE THE NEO X CONTROLS");
+    neoTab.onClick = [this] { if (onNeoTab) onNeoTab(); };
+    addAndMakeVisible (neoTab);
 }
 
 FilmKnob* GlitchGirlAudioProcessorEditor::Content::addKnob (
@@ -417,6 +520,7 @@ void GlitchGirlAudioProcessorEditor::Content::setArtOnly (bool shouldHide)
     if (freezeSwitch) freezeSwitch->setVisible (! artOnly);
     if (divisionKnob) divisionKnob->setVisible (! artOnly);
     scope.setVisible (! artOnly);
+    neoTab.setVisible (! artOnly);
     artButton.setButtonText (artOnly ? "UI" : "ART");
     repaint();
 }
@@ -611,6 +715,16 @@ void GlitchGirlAudioProcessorEditor::Content::paint (juce::Graphics& g)
 
 void GlitchGirlAudioProcessorEditor::Content::paintOverChildren (juce::Graphics& g)
 {
+    // "eXtended" tag tucked under the [NEO] title box
+    {
+        const juce::Rectangle<float> t (262.0f, 32.0f, 114.0f, 18.0f);
+        g.setFont (juce::Font (juce::FontOptions (16.0f).withStyle ("Bold")));
+        g.setColour (GGCol::ink);
+        g.drawText ("eXtended", t.translated (1.0f, 1.0f), juce::Justification::centred);
+        g.setColour (GGCol::accent);
+        g.drawText ("eXtended", t, juce::Justification::centred);
+    }
+
     if (artOnly) return;
 
     auto strip = juce::Rectangle<int> (16, 430, getWidth() - 32, 15);
@@ -662,15 +776,18 @@ void GlitchGirlAudioProcessorEditor::Content::resized()
 
     scope.setBounds (16, 476, getWidth() - 32, 22);
     artButton.setBounds (getWidth() - 44, 7, 32, 15);
+    neoTab.setBounds (getWidth() - 54, 508, 46, 15);
 }
 
 //==============================================================================
 GlitchGirlAudioProcessorEditor::GlitchGirlAudioProcessorEditor (GlitchGirlAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), content (p)
+    : AudioProcessorEditor (&p), processor (p), content (p), strip (p)
 {
     setLookAndFeel (&lnf);
     addAndMakeVisible (content);
+    addChildComponent (strip);
     content.setSize (designW, designH);
+    content.onNeoTab = [this] { setStripOpen (! stripOpen); };
 
     setResizable (true, true);
     if (auto* c = getConstrainer())
@@ -703,9 +820,29 @@ void GlitchGirlAudioProcessorEditor::demoAdvance (double s)    { content.advance
 
 void GlitchGirlAudioProcessorEditor::paint (juce::Graphics& g) { g.fillAll (GGCol::ink); }
 
+void GlitchGirlAudioProcessorEditor::setStripOpen (bool open)
+{
+    stripOpen = open;
+    content.setNeoOpen (open);
+    strip.setVisible (open);
+
+    const int totalH = designH + (open ? GGNeoStripH : 0);
+    if (auto* c = getConstrainer())
+    {
+        c->setFixedAspectRatio ((double) designW / (double) totalH);
+        c->setSizeLimits (designW, totalH, designW * 2, totalH * 2);
+    }
+
+    const float scale = (float) getWidth() / (float) designW;
+    setSize (getWidth(), juce::roundToInt (scale * (float) totalH));
+}
+
 void GlitchGirlAudioProcessorEditor::resized()
 {
     const float scale = (float) getWidth() / (float) designW;
     content.setTransform (juce::AffineTransform::scale (scale));
     content.setBounds (0, 0, designW, designH);
+
+    strip.setTransform (juce::AffineTransform::scale (scale));
+    strip.setBounds (0, designH, designW, GGNeoStripH);   // the transform scales the position too
 }
